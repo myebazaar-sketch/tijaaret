@@ -1,0 +1,228 @@
+# Tijaaret — multi-seller marketplace (foundation)
+
+A general multi-seller marketplace for **all products, for all buyers in India** — fashion,
+grocery, home, beauty, electronics and more. Multiple sellers register, list their own products
+and manage orders; buyers browse, search and buy; admins approve sellers and products.
+
+**Tagline:** Niyat Saaf, Deal Laajawab · **Domain:** Tijaaret.com · **Currency:** INR (₹)
+
+> **Status:** foundation only. No product forms, cart or checkout yet — but the schema,
+> security model, SEO layer, auth flow and folder structure are complete and build-clean.
+
+---
+
+## 1. Stack
+
+| Layer      | Choice                                              |
+| ---------- | --------------------------------------------------- |
+| Framework  | Next.js 15 (App Router) + TypeScript                |
+| Styling    | Tailwind CSS 3 (+ `clsx` / `tailwind-merge`)        |
+| Database   | Supabase Postgres (RLS on every table)              |
+| Auth       | Supabase Auth — Email OTP + Phone (SMS) OTP         |
+| Storage    | Supabase Storage (3 public buckets)                 |
+| Validation | Zod (server actions)                                |
+| Hosting    | Vercel (Node runtime — **not** shared hosting)      |
+| Repo       | GitHub                                              |
+
+---
+
+## 2. Folder structure
+
+```
+tijaaret/
+├── app/
+│   ├── (public)/                        # crawlable, cacheable marketing + catalogue
+│   │   ├── layout.tsx                   # header + footer shell (no session reads)
+│   │   ├── page.tsx                     # "/"            — home
+│   │   ├── become-a-seller/page.tsx     # "/become-a-seller"
+│   │   ├── category/[slug]/page.tsx     # "/category/[slug]"
+│   │   ├── product/[slug]/page.tsx      # "/product/[slug]"
+│   │   ├── search/page.tsx              # "/search?q="
+│   │   └── seller/[store_slug]/page.tsx # "/seller/[store_slug]"  (public storefront)
+│   ├── (auth)/
+│   │   └── login/page.tsx               # "/login"
+│   ├── (buyer)/
+│   │   └── account/page.tsx             # "/account"
+│   ├── (seller)/seller/
+│   │   ├── layout.tsx                   # guards + seller chrome
+│   │   └── dashboard/page.tsx           # "/seller/dashboard"
+│   ├── (admin)/admin/
+│   │   ├── layout.tsx                   # guards + admin chrome
+│   │   └── page.tsx                     # "/admin"
+│   ├── api/health/route.ts              # uptime probe
+│   ├── auth/callback/route.ts           # PKCE / OAuth code exchange
+│   ├── auth/confirm/route.ts            # email token_hash confirmation
+│   ├── layout.tsx                       # <html>, global metadata, Organization JSON-LD
+│   ├── globals.css                      # Tailwind layers + design tokens
+│   ├── not-found.tsx
+│   ├── error.tsx
+│   ├── robots.ts                        # "/robots.txt"
+│   └── sitemap.ts                       # "/sitemap.xml" (dynamic, from Supabase)
+├── components/
+│   ├── JsonLd.tsx                       # Product / Organization / Breadcrumb / Store
+│   ├── auth/OtpLoginForm.tsx            # client island (useActionState)
+│   ├── auth/UserMenu.tsx                # client island (session-aware header button)
+│   ├── product/ProductCard.tsx
+│   ├── site/Header.tsx
+│   ├── site/Footer.tsx
+│   └── ui/EmptyState.tsx                # EmptyState + PageHeader
+├── lib/
+│   ├── auth/
+│   │   ├── actions.ts                   # "use server" — OTP send/verify, sign out
+│   │   ├── session.ts                   # getCurrentUser / requireSeller / requireAdmin
+│   │   └── types.ts                     # shared action state
+│   ├── queries/
+│   │   ├── admin.ts                     # approval queue + counters
+│   │   ├── categories.ts
+│   │   ├── products.ts
+│   │   └── sellers.ts
+│   ├── env.ts                           # typed env access + site URL resolution
+│   ├── seo.ts                           # buildMetadata() + JSON-LD builders
+│   ├── supabaseAdmin.ts                 # service-role client (server only)
+│   ├── supabaseClient.ts                # browser client
+│   ├── supabaseServer.ts                # cookie client + stateless public client
+│   ├── types.ts                         # domain types mirroring the schema
+│   └── utils.ts                         # cn, slugify, formatPrice, storagePublicUrl
+├── supabase/
+│   └── schema.sql                       # paste into the Supabase SQL editor
+├── middleware.ts                        # session refresh + route guards
+├── .env.example
+├── next.config.js
+├── tailwind.config.js
+├── postcss.config.js
+├── tsconfig.json
+└── package.json
+```
+
+`legacy-php/` holds the previous static PHP site that used to live at the repo root.
+It is dead code kept only for reference — delete it once you no longer need it.
+
+---
+
+## 3. URL structure
+
+| URL                        | Rendering                       | Indexable | Purpose                                    |
+| -------------------------- | ------------------------------- | --------- | ------------------------------------------ |
+| `/`                        | Static + ISR (5 min)            | ✅        | Home, categories, new arrivals, stores     |
+| `/category/[slug]`         | SSG + ISR (10 min)              | ✅        | Category listing                           |
+| `/seller/[store_slug]`     | SSG + ISR (10 min)              | ✅        | Storefront                                 |
+| `/product/[slug]`          | SSG + ISR (15 min)              | ✅        | Product detail (Product JSON-LD)           |
+| `/search?q=`               | Dynamic                         | ❌ noindex | Search results (thin/duplicate risk)       |
+| `/login`                   | Dynamic                         | ❌        | Email / phone OTP                          |
+| `/account`                 | Dynamic                         | ❌        | Buyer profile                              |
+| `/seller/dashboard`        | Dynamic, auth-guarded           | ❌        | Seller home                                |
+| `/admin`                   | Dynamic, auth-guarded           | ❌        | Approval queue                             |
+| `/sitemap.xml`             | Static + ISR (1 h)              | ✅        | Every public product / store / category    |
+| `/robots.txt`              | Static                          | —         | Crawl rules + sitemap pointer              |
+
+**Conflict note:** the public storefront and the private seller area share the `/seller`
+prefix. `middleware.ts` therefore protects only a reserved set of second segments
+(`dashboard`, `products`, `orders`, `settings`, `new`, `store`), and the database rejects
+those words as store slugs (`sellers_slug_not_reserved`).
+
+---
+
+## 4. Database
+
+Run `supabase/schema.sql` in the Supabase SQL editor. It is idempotent (safe to re-run).
+
+**Tables:** `profiles`, `sellers`, `categories`, `products`, `orders`, `order_items`, `reviews`.
+
+**Indexes:** unique on `sellers.store_slug`, `categories.slug`, `products.slug`;
+B-tree on `products.seller_id`, `products.category_id`, `orders.buyer_id`,
+`orders.seller_id`, `order_items.order_id/product_id`, `reviews.product_id`;
+partial index on the public catalogue shape; GIN trigram indexes for `/search`.
+
+**RLS summary**
+
+| Table         | anon                              | buyer                        | seller                                | admin |
+| ------------- | --------------------------------- | ---------------------------- | ------------------------------------- | ----- |
+| `profiles`    | —                                 | own row (read/update)        | own row                               | all   |
+| `sellers`     | approved only                     | approved only                | own row (cannot self-approve)         | all   |
+| `categories`  | read                              | read                         | read                                  | write |
+| `products`    | approved **and** active           | approved and active          | own rows incl. drafts (no self-approve) | all |
+| `orders`      | —                                 | own orders                   | orders for own store                  | all   |
+| `order_items` | —                                 | items of own orders          | items of own store's orders            | all   |
+| `reviews`     | read (public products only)       | read; insert after delivery  | read                                  | all   |
+
+**Beyond RLS**, guard triggers close the holes that policies cannot express:
+
+- `profiles_guard_role` — only an admin may change `role` (no self-promotion).
+- `sellers_guard_approval` — sellers cannot flip `is_approved` or edit `rating`.
+- `products_guard_approval` — sellers cannot approve listings or move them between stores.
+- `orders_guard_fields` — buyers/sellers cannot rewrite `total`, `buyer_id`, `seller_id`, `address`.
+- `handle_new_user` — creates the `profiles` row for every new auth user.
+
+**Storage buckets:** `product-images`, `seller-assets`, `avatars` (all public-read,
+writes restricted to `<bucket>/<auth.uid()>/…`).
+
+---
+
+## 5. Authentication flow
+
+```
+                    ┌────────────────────────────────────────────┐
+  /login            │ OtpLoginForm (client)                      │
+  ────────────────► │  step 1: email | phone                     │
+                    └───────────────┬────────────────────────────┘
+                                    │ Server Action
+                                    ▼
+                    requestEmailOtp / requestPhoneOtp
+                       supabase.auth.signInWithOtp()
+                                    │  (6-digit code by email / SMS)
+                                    ▼
+                    verifyEmailOtp / verifyPhoneOtp
+                       supabase.auth.verifyOtp()
+                                    │  Set-Cookie (session)
+                                    ▼
+                    redirect → next | /  (+ middleware sees the user)
+```
+
+- **No passwords.** The same form creates the account (`shouldCreateUser: true`).
+- Session cookies are written by `lib/supabaseServer.ts`, refreshed on every request by
+  `middleware.ts` (`getUser()`, not `getSession()`).
+- `lib/auth/session.ts` exposes `getCurrentUser`, `getCurrentProfile`, `getCurrentSeller`,
+  `requireUser`, `requireSeller`, `requireAdmin` — all request-cached via `react/cache`.
+- Sign-in links: `/auth/callback` (PKCE / OAuth) and `/auth/confirm` (`token_hash`).
+- `next` parameters are validated to be same-origin relative paths (no open redirect).
+
+**Supabase dashboard requirement:** email template → include `{{ .Token }}` if you want the
+6-digit code; configure an SMS provider before phone OTP will work.
+
+---
+
+## 6. SEO foundation
+
+- `app/layout.tsx` — `metadataBase`, title template, description, keywords, Open Graph,
+  Twitter card, robots directives, verification tags.
+- `lib/seo.ts` — one `buildMetadata()` factory used by every `generateMetadata()`; plus
+  `absoluteUrl`, `truncate`, and the JSON-LD builders.
+- `components/JsonLd.tsx` — `OrganizationJsonLd`, `ProductJsonLd`, `BreadcrumbJsonLd`,
+  `SellerJsonLd` (escapes `<` to prevent HTML breakout).
+- `app/sitemap.ts` — dynamic: every approved product, store and category straight from
+  Supabase, regenerated hourly.
+- `app/robots.ts` — allows the catalogue, blocks `/admin`, `/account`, `/auth`, `/api`,
+  `/search` and the seller dashboard paths.
+- Server Components by default; `revalidate` on public routes; client JS only for
+  `OtpLoginForm` and `UserMenu`.
+
+---
+
+## 7. Local development
+
+```bash
+npm install
+cp .env.example .env.local     # then fill in your Supabase keys
+npm run dev                    # http://localhost:3000
+```
+
+Useful scripts: `npm run build`, `npm run typecheck`, `npm run lint`.
+
+Public pages render empty states until Supabase is connected — there is **no dummy data**
+anywhere in the app; every list comes from the database.
+
+---
+
+## 8. Deploy
+
+See **`DEPLOY.md`** for the step-by-step GitHub → Supabase → Vercel walkthrough.

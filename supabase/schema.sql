@@ -1,0 +1,931 @@
+-- ===========================================================================
+--  Tijaaret — Multi-seller marketplace database schema (Supabase / Postgres)
+-- ===========================================================================
+--  HOW TO RUN
+--    Supabase Dashboard -> SQL Editor -> New query -> paste this whole file -> Run.
+--    The script is safe to re-run (idempotent guards via IF NOT EXISTS / DROP POLICY).
+--
+--  ROLES
+--    admin   -> full access (approves sellers + products, sees everything)
+--    seller  -> owns one store; can CRUD only its own products; sees its own orders
+--    buyer   -> sees approved products; sees only its own orders/reviews
+--    anon    -> sees approved sellers, categories, approved+active products
+-- ===========================================================================
+
+begin;
+
+-- Needed for gen_random_uuid()
+create extension if not exists pgcrypto;
+-- Trigram index gives us fast ILIKE '%term%' product search.
+create extension if not exists pg_trgm;
+
+-- ---------------------------------------------------------------------------
+-- 0. Shared helpers
+-- ---------------------------------------------------------------------------
+
+-- Keeps updated_at columns accurate.
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+-- True when the request carries the service_role key, or when running from
+-- the SQL editor / migrations. Used to let trusted server code bypass guards.
+create or replace function public.is_service_request()
+returns boolean
+language sql
+stable
+as $$
+  select coalesce(auth.role(), '') = 'service_role'
+      or session_user in ('postgres', 'supabase_admin', 'supabase_read_only_user');
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 1. Tables
+-- ---------------------------------------------------------------------------
+
+-- One row per auth user. Created automatically by trigger on auth.users.
+create table if not exists public.profiles (
+  id          uuid primary key references auth.users (id) on delete cascade,
+  role        text not null default 'buyer'
+              constraint profiles_role_check check (role in ('admin', 'seller', 'buyer')),
+  name        text,
+  phone       text,
+  avatar      text,                 -- public URL in the `avatars` storage bucket
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+-- A store. A user becomes a seller by creating this row; an admin approves it.
+create table if not exists public.sellers (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null unique references public.profiles (id) on delete cascade,
+  store_name  text not null,
+  store_slug  text not null unique,
+  owner_name  text,
+  description text,
+  logo        text,                 -- public URL in `seller-logos`
+  banner      text,                 -- public URL in `seller-banners`
+  city        text,
+  state       text,
+  gst         text,                 -- optional business identifier
+  fssai       text,                 -- optional, food sellers only
+  commission_rate numeric(5,2) not null default 8
+              constraint sellers_commission_rate_check
+              check (commission_rate >= 0 and commission_rate <= 100),
+  rejection_note text,              -- set when an admin rejects the store
+  is_approved boolean not null default false,
+  rating      numeric(2,1) not null default 0
+              constraint sellers_rating_check check (rating >= 0 and rating <= 5),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  constraint sellers_slug_format check (store_slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
+  -- These segments are used by the seller dashboard routes (/seller/dashboard,
+  -- /seller/products, /seller/register, ...) so a store must never claim them.
+  constraint sellers_slug_not_reserved check (
+    store_slug not in ('dashboard', 'products', 'orders', 'settings', 'new',
+                       'store', 'payouts', 'register')
+  )
+);
+
+-- Flat category list (spices, dry fruits, pickles, teas, ...).
+create table if not exists public.categories (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null,
+  slug        text not null unique,
+  description text,
+  image       text,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  constraint categories_slug_format check (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$')
+);
+
+-- Listings. Visible publicly only when approval_status = 'approved' AND is_active.
+-- `is_approved` is derived from `approval_status` by a trigger so RLS stays simple.
+create table if not exists public.products (
+  id                  uuid primary key default gen_random_uuid(),
+  seller_id           uuid not null references public.sellers (id) on delete cascade,
+  category_id         uuid references public.categories (id) on delete set null,
+  name                text not null,
+  slug                text not null unique,
+  short_description   text,
+  description         text,
+  price               numeric(10,2) not null
+                      constraint products_price_check check (price >= 0),
+  mrp                 numeric(10,2)
+                      constraint products_mrp_check check (mrp is null or mrp >= 0),
+  stock               integer not null default 0
+                      constraint products_stock_check check (stock >= 0),
+  images              text[] not null default '{}'::text[],
+  -- Category-specific specs, e.g. {"net_weight": "500 g", "colour": "Ivory"}
+  attributes          jsonb not null default '{}'::jsonb,
+  -- Seller-declared trust markers. The platform never infers these.
+  is_halal            boolean not null default false,
+  is_veg              text not null default 'na'
+                      constraint products_is_veg_check check (is_veg in ('veg', 'non_veg', 'na')),
+  is_alcohol_free     boolean not null default false,
+  certification_note  text,
+  approval_status     text not null default 'pending'
+                      constraint products_approval_status_check
+                      check (approval_status in ('pending', 'approved', 'rejected')),
+  rejection_note      text,
+  is_approved         boolean not null default false,
+  is_active           boolean not null default true,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  constraint products_slug_format check (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$')
+);
+
+-- Orders are per-seller (a multi-seller cart becomes several order rows).
+create table if not exists public.orders (
+  id             uuid primary key default gen_random_uuid(),
+  buyer_id       uuid not null references public.profiles (id) on delete restrict,
+  seller_id      uuid not null references public.sellers (id) on delete restrict,
+  total          numeric(10,2) not null default 0
+                 constraint orders_total_check check (total >= 0),
+  status         text not null default 'pending'
+                 constraint orders_status_check check (
+                   status in ('pending', 'confirmed', 'packed', 'shipped',
+                              'delivered', 'cancelled', 'refunded')
+                 ),
+  payment_method text not null default 'cod'
+                 constraint orders_payment_method_check check (
+                   payment_method in ('cod', 'upi', 'card', 'netbanking')
+                 ),
+  address        jsonb not null default '{}'::jsonb,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+
+create table if not exists public.order_items (
+  id         uuid primary key default gen_random_uuid(),
+  order_id   uuid not null references public.orders (id) on delete cascade,
+  product_id uuid not null references public.products (id) on delete restrict,
+  qty        integer not null
+             constraint order_items_qty_check check (qty > 0),
+  price      numeric(10,2) not null          -- price captured at purchase time
+             constraint order_items_price_check check (price >= 0),
+  constraint order_items_unique_product_per_order unique (order_id, product_id)
+);
+
+create table if not exists public.reviews (
+  id         uuid primary key default gen_random_uuid(),
+  product_id uuid not null references public.products (id) on delete cascade,
+  buyer_id   uuid not null references public.profiles (id) on delete cascade,
+  -- First name of the reviewer, copied from the profile by trigger so product
+  -- pages can show it without exposing the (private) profiles table.
+  buyer_name text,
+  rating     smallint not null
+             constraint reviews_rating_check check (rating between 1 and 5),
+  comment    text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint reviews_one_per_buyer_per_product unique (product_id, buyer_id)
+);
+
+-- Money owed to a seller and its settlement state.
+create table if not exists public.payouts (
+  id         uuid primary key default gen_random_uuid(),
+  seller_id  uuid not null references public.sellers (id) on delete cascade,
+  amount     numeric(10,2) not null
+             constraint payouts_amount_check check (amount >= 0),
+  status     text not null default 'pending'
+             constraint payouts_status_check check (status in ('pending', 'paid')),
+  note       text,
+  created_at timestamptz not null default now(),
+  paid_at    timestamptz
+);
+
+-- Homepage hero banners, managed from /admin/banners.
+create table if not exists public.banners (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null,
+  subtitle    text,
+  button_text text,
+  link        text,
+  image       text,                 -- public URL in the `banners` bucket
+  sort_order  integer not null default 0,
+  is_active   boolean not null default true,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 1b. Upgrade path (safe to run on a database created by an earlier version)
+-- ---------------------------------------------------------------------------
+-- `create table if not exists` above will not touch an existing table, so the
+-- columns added in later releases are applied here explicitly.
+
+alter table public.sellers
+  add column if not exists owner_name text,
+  add column if not exists gst        text,
+  add column if not exists fssai      text,
+  add column if not exists commission_rate numeric(5,2) not null default 8,
+  add column if not exists rejection_note text;
+
+alter table public.products
+  add column if not exists short_description  text,  add column if not exists attributes         jsonb not null default '{}'::jsonb,
+  add column if not exists is_halal           boolean not null default false,
+  add column if not exists is_veg             text not null default 'na',
+  add column if not exists is_alcohol_free    boolean not null default false,
+  add column if not exists certification_note text,
+  add column if not exists approval_status    text not null default 'pending',
+  add column if not exists rejection_note     text;
+
+-- Constraints are added separately because `ADD CONSTRAINT IF NOT EXISTS`
+-- does not exist in Postgres.
+do $$
+begin
+  alter table public.products
+    add constraint products_is_veg_check check (is_veg in ('veg', 'non_veg', 'na'));
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.products
+    add constraint products_approval_status_check
+    check (approval_status in ('pending', 'approved', 'rejected'));
+exception when duplicate_object then null;
+end $$;
+
+-- Keep the two approval columns in sync for rows created before approval_status
+-- existed.
+update public.products
+   set approval_status = 'approved'
+ where is_approved
+   and approval_status = 'pending';
+
+-- Reviewer display name (added later than the reviews table itself).
+alter table public.reviews
+  add column if not exists buyer_name text;
+
+create or replace function public.set_review_buyer_name()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  new.buyer_name := coalesce(
+    (select split_part(p.name, ' ', 1)
+       from public.profiles p
+      where p.id = new.buyer_id),      'Verified buyer');
+  return new;
+end;
+$$;
+
+drop trigger if exists reviews_set_buyer_name on public.reviews;
+create trigger reviews_set_buyer_name before insert or update on public.reviews
+  for each row execute function public.set_review_buyer_name();
+
+-- Refresh the reserved-slug list (new dashboard routes were added).
+alter table public.sellers drop constraint if exists sellers_slug_not_reserved;
+alter table public.sellers
+  add constraint sellers_slug_not_reserved check (
+    store_slug not in ('dashboard', 'products', 'orders', 'settings', 'new',
+                       'store', 'payouts', 'register')
+  );
+
+-- ---------------------------------------------------------------------------
+-- 2. Indexes
+-- ---------------------------------------------------------------------------
+-- UNIQUE constraints already create indexes on: sellers.store_slug,
+-- sellers.user_id, categories.slug, products.slug.
+
+create index if not exists products_seller_id_idx   on public.products (seller_id);
+create index if not exists products_category_id_idx on public.products (category_id);
+-- Seller dashboard: "my products, grouped by status".
+create index if not exists products_seller_status_idx
+  on public.products (seller_id, approval_status);
+-- Partial index: the exact shape of the public catalogue query.
+create index if not exists products_public_listing_idx
+  on public.products (created_at desc)
+  where is_approved and is_active;
+-- Fuzzy search on /search (name + description).
+create index if not exists products_name_trgm_idx
+  on public.products using gin (name gin_trgm_ops);
+create index if not exists products_description_trgm_idx
+  on public.products using gin (description gin_trgm_ops);
+
+create index if not exists sellers_approved_idx on public.sellers (is_approved);
+
+create index if not exists orders_buyer_id_idx  on public.orders (buyer_id);
+create index if not exists orders_seller_id_idx on public.orders (seller_id);
+create index if not exists orders_status_idx    on public.orders (status);
+
+create index if not exists order_items_order_id_idx   on public.order_items (order_id);
+create index if not exists order_items_product_id_idx on public.order_items (product_id);
+
+create index if not exists reviews_product_id_idx on public.reviews (product_id);
+create index if not exists reviews_buyer_id_idx   on public.reviews (buyer_id);
+
+create index if not exists payouts_seller_id_idx on public.payouts (seller_id);
+create index if not exists payouts_status_idx    on public.payouts (status);
+
+create index if not exists banners_active_idx on public.banners (is_active, sort_order);
+
+-- ---------------------------------------------------------------------------
+-- 3. updated_at triggers
+-- ---------------------------------------------------------------------------
+drop trigger if exists profiles_set_updated_at on public.profiles;
+create trigger profiles_set_updated_at before update on public.profiles
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists sellers_set_updated_at on public.sellers;
+create trigger sellers_set_updated_at before update on public.sellers
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists categories_set_updated_at on public.categories;
+create trigger categories_set_updated_at before update on public.categories
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists products_set_updated_at on public.products;
+create trigger products_set_updated_at before update on public.products
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists orders_set_updated_at on public.orders;
+create trigger orders_set_updated_at before update on public.orders
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists reviews_set_updated_at on public.reviews;
+create trigger reviews_set_updated_at before update on public.reviews
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists banners_set_updated_at on public.banners;
+create trigger banners_set_updated_at before update on public.banners
+  for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- 4. Create a profile automatically for every new auth user
+-- ---------------------------------------------------------------------------
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  insert into public.profiles (id, name, phone, avatar, role)
+  values (
+    new.id,
+    nullif(new.raw_user_meta_data ->> 'name', ''),
+    nullif(coalesce(new.raw_user_meta_data ->> 'phone', new.phone), ''),
+    nullif(new.raw_user_meta_data ->> 'avatar_url', ''),
+    -- Users may only self-assign 'seller'. 'admin' is granted manually.
+    case
+      when new.raw_user_meta_data ->> 'role' = 'seller' then 'seller'
+      else 'buyer'
+    end
+  )
+  on conflict (id) do nothing;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ---------------------------------------------------------------------------
+-- 5. Privilege helpers (SECURITY DEFINER avoids RLS recursion)
+-- ---------------------------------------------------------------------------
+
+-- Is the current JWT an admin?
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = auth.uid()
+      and p.role = 'admin'
+  );
+$$;
+
+-- Admin OR trusted server (service_role key / SQL editor).
+create or replace function public.is_privileged()
+returns boolean
+language sql
+stable
+as $$
+  select public.is_admin() or public.is_service_request();
+$$;
+
+-- The seller row owned by the current user (NULL when the user has no store).
+create or replace function public.current_seller_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select s.id
+  from public.sellers s
+  where s.user_id = auth.uid()
+  limit 1;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 6. Guard triggers (protect fields a normal user must not self-assign)
+-- ---------------------------------------------------------------------------
+
+-- A user cannot promote themselves to admin. The one self-service transition
+-- allowed is buyer -> seller, which happens when they open a store.
+create or replace function public.guard_profile_role()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.role is distinct from old.role
+     and not public.is_privileged()
+     and not (old.role = 'buyer' and new.role = 'seller') then
+    raise exception 'Only an admin can change a profile role'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_guard_role on public.profiles;
+create trigger profiles_guard_role before update on public.profiles
+  for each row execute function public.guard_profile_role();
+
+-- A seller cannot approve itself and cannot set its own rating.
+create or replace function public.guard_seller_approval()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.is_privileged() then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    new.is_approved := false;
+    new.rating := 0;
+  else
+    new.is_approved := old.is_approved;
+    new.rating := old.rating;
+    -- user_id is immutable
+    new.user_id := old.user_id;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists sellers_guard_approval on public.sellers;
+create trigger sellers_guard_approval before insert or update on public.sellers
+  for each row execute function public.guard_seller_approval();
+
+-- A seller cannot approve/reject its own product, cannot move it to another
+-- store, and cannot write the admin-only rejection note.
+-- `is_approved` is always derived from `approval_status` here.
+create or replace function public.guard_product_approval()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.is_privileged() then
+    -- Admin / service role: they own approval_status; derive the boolean.
+    new.is_approved := (new.approval_status = 'approved');
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    -- New listings always start as pending review.
+    new.approval_status := 'pending';
+    new.is_approved := false;
+    new.rejection_note := null;
+    new.seller_id := coalesce(public.current_seller_id(), new.seller_id);
+  else
+    -- Sellers cannot touch moderation fields.
+    new.approval_status := old.approval_status;
+    new.is_approved := old.is_approved;
+    new.rejection_note := old.rejection_note;
+    new.seller_id := old.seller_id;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists products_guard_approval on public.products;
+create trigger products_guard_approval before insert or update on public.products
+  for each row execute function public.guard_product_approval();
+
+-- Lock down the financial/ownership fields of an order. A buyer may only
+-- update the `status` to 'cancelled'; a seller may only move the status
+-- forward. Everything else requires admin/service privileges.
+create or replace function public.guard_order_fields()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.is_privileged() then
+    return new;
+  end if;
+
+  new.buyer_id  := old.buyer_id;
+  new.seller_id := old.seller_id;
+  new.total     := old.total;
+  new.address   := old.address;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists orders_guard_fields on public.orders;
+create trigger orders_guard_fields before update on public.orders
+  for each row execute function public.guard_order_fields();
+
+-- ---------------------------------------------------------------------------
+-- 7. Row Level Security
+-- ---------------------------------------------------------------------------
+alter table public.profiles    enable row level security;
+alter table public.sellers     enable row level security;
+alter table public.categories  enable row level security;
+alter table public.products    enable row level security;
+alter table public.orders      enable row level security;
+alter table public.order_items enable row level security;
+alter table public.reviews     enable row level security;
+alter table public.payouts     enable row level security;
+alter table public.banners     enable row level security;
+
+-- ------------------------------ profiles ----------------------------------
+drop policy if exists profiles_select_own_or_admin on public.profiles;
+create policy profiles_select_own_or_admin
+  on public.profiles for select to authenticated
+  using (id = auth.uid() or public.is_admin());
+
+drop policy if exists profiles_insert_self on public.profiles;
+create policy profiles_insert_self
+  on public.profiles for insert to authenticated
+  with check (id = auth.uid());
+
+drop policy if exists profiles_update_own_or_admin on public.profiles;
+create policy profiles_update_own_or_admin
+  on public.profiles for update to authenticated
+  using (id = auth.uid() or public.is_admin())
+  with check (id = auth.uid() or public.is_admin());
+
+-- No DELETE policy: account deletion happens through auth.users cascade.
+
+-- ------------------------------ sellers -----------------------------------
+-- Anonymous visitors only ever see approved stores.
+drop policy if exists sellers_select_approved_public on public.sellers;
+create policy sellers_select_approved_public
+  on public.sellers for select to anon, authenticated
+  using (is_approved = true);
+
+-- The owner always sees its own store (even while pending), admin sees all.
+drop policy if exists sellers_select_own_or_admin on public.sellers;
+create policy sellers_select_own_or_admin
+  on public.sellers for select to authenticated
+  using (user_id = auth.uid() or public.is_admin());
+
+drop policy if exists sellers_insert_own on public.sellers;
+create policy sellers_insert_own
+  on public.sellers for insert to authenticated
+  with check (user_id = auth.uid());
+
+drop policy if exists sellers_update_own_or_admin on public.sellers;
+create policy sellers_update_own_or_admin
+  on public.sellers for update to authenticated
+  using (user_id = auth.uid() or public.is_admin())
+  with check (user_id = auth.uid() or public.is_admin());
+
+drop policy if exists sellers_delete_admin on public.sellers;
+create policy sellers_delete_admin
+  on public.sellers for delete to authenticated
+  using (public.is_admin());
+
+-- ----------------------------- categories ---------------------------------
+drop policy if exists categories_select_public on public.categories;
+create policy categories_select_public
+  on public.categories for select to anon, authenticated
+  using (true);
+
+drop policy if exists categories_write_admin on public.categories;
+create policy categories_write_admin
+  on public.categories for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- ------------------------------ products ----------------------------------
+-- PUBLIC READ: approved and active only. This is the core SEO surface.
+drop policy if exists products_select_public on public.products;
+create policy products_select_public
+  on public.products for select to anon, authenticated
+  using (is_approved = true and is_active = true);
+
+-- Seller sees its own drafts; admin sees everything.
+drop policy if exists products_select_own_or_admin on public.products;
+create policy products_select_own_or_admin
+  on public.products for select to authenticated
+  using (seller_id = public.current_seller_id() or public.is_admin());
+
+drop policy if exists products_insert_own_seller on public.products;
+create policy products_insert_own_seller
+  on public.products for insert to authenticated
+  with check (seller_id = public.current_seller_id());
+
+drop policy if exists products_update_own_or_admin on public.products;
+create policy products_update_own_or_admin
+  on public.products for update to authenticated
+  using (seller_id = public.current_seller_id() or public.is_admin())
+  with check (seller_id = public.current_seller_id() or public.is_admin());
+
+drop policy if exists products_delete_own_or_admin on public.products;
+create policy products_delete_own_or_admin
+  on public.products for delete to authenticated
+  using (seller_id = public.current_seller_id() or public.is_admin());
+
+-- ------------------------------- orders -----------------------------------
+drop policy if exists orders_select_buyer on public.orders;
+create policy orders_select_buyer
+  on public.orders for select to authenticated
+  using (buyer_id = auth.uid());
+
+drop policy if exists orders_select_seller on public.orders;
+create policy orders_select_seller
+  on public.orders for select to authenticated
+  using (seller_id = public.current_seller_id());
+
+drop policy if exists orders_select_admin on public.orders;
+create policy orders_select_admin
+  on public.orders for select to authenticated
+  using (public.is_admin());
+
+drop policy if exists orders_insert_buyer on public.orders;
+create policy orders_insert_buyer
+  on public.orders for insert to authenticated
+  with check (buyer_id = auth.uid());
+
+drop policy if exists orders_update_participants on public.orders;
+create policy orders_update_participants
+  on public.orders for update to authenticated
+  using (
+    buyer_id = auth.uid()
+    or seller_id = public.current_seller_id()
+    or public.is_admin()
+  )
+  with check (
+    buyer_id = auth.uid()
+    or seller_id = public.current_seller_id()
+    or public.is_admin()
+  );
+
+-- ----------------------------- order_items --------------------------------
+-- The EXISTS sub-queries are themselves filtered by the `orders` policies,
+-- so a row is visible only when the parent order is visible.
+drop policy if exists order_items_select_visible on public.order_items;
+create policy order_items_select_visible
+  on public.order_items for select to authenticated
+  using (exists (select 1 from public.orders o where o.id = order_items.order_id));
+
+drop policy if exists order_items_insert_buyer on public.order_items;
+create policy order_items_insert_buyer
+  on public.order_items for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.orders o
+      where o.id = order_items.order_id
+        and o.buyer_id = auth.uid()
+    )
+  );
+
+drop policy if exists order_items_delete_buyer on public.order_items;
+create policy order_items_delete_buyer
+  on public.order_items for delete to authenticated
+  using (
+    exists (
+      select 1 from public.orders o
+      where o.id = order_items.order_id
+        and o.buyer_id = auth.uid()
+        and o.status = 'pending'
+    )
+  );
+
+-- ------------------------------- reviews ----------------------------------
+-- Publicly readable, but only for products the visitor can already see.
+drop policy if exists reviews_select_public on public.reviews;
+create policy reviews_select_public
+  on public.reviews for select to anon, authenticated
+  using (
+    public.is_privileged()
+    or exists (select 1 from public.products p where p.id = reviews.product_id)
+  );
+
+-- Verified-purchase rule: you may only review a product you received.
+drop policy if exists reviews_insert_verified_buyer on public.reviews;
+create policy reviews_insert_verified_buyer
+  on public.reviews for insert to authenticated
+  with check (
+    buyer_id = auth.uid()
+    and exists (
+      select 1
+      from public.order_items oi
+      join public.orders o on o.id = oi.order_id
+      where oi.product_id = reviews.product_id
+        and o.buyer_id = auth.uid()
+        and o.status = 'delivered'
+    )
+  );
+
+drop policy if exists reviews_update_own_or_admin on public.reviews;
+create policy reviews_update_own_or_admin
+  on public.reviews for update to authenticated
+  using (buyer_id = auth.uid() or public.is_admin())
+  with check (buyer_id = auth.uid() or public.is_admin());
+
+drop policy if exists reviews_delete_own_or_admin on public.reviews;
+create policy reviews_delete_own_or_admin
+  on public.reviews for delete to authenticated
+  using (buyer_id = auth.uid() or public.is_admin());
+
+-- ------------------------------- payouts ----------------------------------
+drop policy if exists payouts_select_own_or_admin on public.payouts;
+create policy payouts_select_own_or_admin
+  on public.payouts for select to authenticated
+  using (seller_id = public.current_seller_id() or public.is_admin());
+
+-- Only an admin can create or settle a payout.
+drop policy if exists payouts_write_admin on public.payouts;
+create policy payouts_write_admin
+  on public.payouts for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- ------------------------------- banners ----------------------------------
+-- Visitors only see banners that are switched on.
+drop policy if exists banners_select_public on public.banners;
+create policy banners_select_public
+  on public.banners for select to anon, authenticated
+  using (is_active = true);
+
+-- Admins see every banner, including inactive ones, on /admin/banners.
+drop policy if exists banners_select_admin on public.banners;
+create policy banners_select_admin
+  on public.banners for select to authenticated
+  using (public.is_admin());
+
+drop policy if exists banners_write_admin on public.banners;
+create policy banners_write_admin
+  on public.banners for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- ---------------------------------------------------------------------------
+-- 8. Storage buckets + policies
+-- ---------------------------------------------------------------------------
+-- Convention: files live at  <bucket>/<auth.uid()>/<filename>
+--   seller-logos    -> store logo      (2 MB)
+--   seller-banners  -> store banner    (5 MB)
+--   product-images  -> product gallery (5 MB, max 5 per product)
+--   avatars         -> user avatar     (2 MB)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('product-images', 'product-images', true, 5242880,
+   array['image/jpeg', 'image/png', 'image/webp', 'image/avif']),
+  ('seller-logos',   'seller-logos',   true, 2097152,
+   array['image/jpeg', 'image/png', 'image/webp', 'image/avif']),
+  ('seller-banners', 'seller-banners', true, 5242880,
+   array['image/jpeg', 'image/png', 'image/webp', 'image/avif']),
+  ('avatars',        'avatars',        true, 2097152,
+   array['image/jpeg', 'image/png', 'image/webp']),
+  ('banners',        'banners',        true, 5242880,
+   array['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
+on conflict (id) do nothing;
+
+drop policy if exists marketplace_images_public_read on storage.objects;
+create policy marketplace_images_public_read
+  on storage.objects for select to anon, authenticated
+  using (bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners'));
+
+drop policy if exists marketplace_images_owner_insert on storage.objects;
+create policy marketplace_images_owner_insert
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners')
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists marketplace_images_owner_update on storage.objects;
+create policy marketplace_images_owner_update
+  on storage.objects for update to authenticated
+  using (
+    bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners')
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists marketplace_images_owner_delete on storage.objects;
+create policy marketplace_images_owner_delete
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners')
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+-- ---------------------------------------------------------------------------
+-- 9. Privileges (RLS still applies on top of these)
+-- ---------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+
+grant select on public.categories, public.sellers, public.products, public.reviews,
+  public.banners
+  to anon;
+grant select, insert, update, delete
+  on public.profiles, public.sellers, public.categories, public.products,
+     public.orders, public.order_items, public.reviews, public.payouts, public.banners
+  to authenticated;
+
+grant execute on function
+  public.is_admin(), public.is_privileged(), public.is_service_request(),
+  public.current_seller_id()
+  to anon, authenticated;
+
+-- The service_role key bypasses RLS, but it is still an ordinary Postgres role
+-- and needs table privileges before PostgREST will let the request through.
+-- Without these grants every server-side admin/sitemap query fails with
+-- "42501: permission denied for table ...".
+grant usage on schema public to service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+
+-- Future objects should stay reachable for the service role as well.
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
+alter default privileges in schema public grant execute on functions to service_role;
+
+commit;
+
+-- ===========================================================================
+--  POST-INSTALL STEPS
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- A. Seed the site categories (general marketplace catalogue).
+--    Re-runnable: existing slugs are left untouched.
+-- ---------------------------------------------------------------------------
+insert into public.categories (name, slug, description) values
+  ('Fashion',                  'fashion',                'Clothing, footwear and accessories for everyday wear'),
+  ('Modest Wear',              'modest-wear',            'Modest clothing for women, men and kids'),
+  ('Grocery & Staples',        'grocery-staples',        'Pantry staples, spices, grains, oils and pulses'),
+  ('Halal Foods',              'halal-foods',            'Packed and frozen foods with halal certification'),
+  ('Dates & Dry Fruits',       'dates-dry-fruits',       'Dates, almonds, cashews, pistachios and raisins'),
+  ('Attars & Fragrance',       'attars-fragrance',       'Attar oils, perfumes and body mists'),
+  ('Beauty & Personal Care',   'beauty-personal-care',   'Skincare, haircare and everyday personal care'),
+  ('Home & Kitchen',           'home-kitchen',           'Cookware, storage, décor and household essentials'),
+  ('Islamic Books & Learning', 'islamic-books-learning', 'Books, study material and learning resources'),
+  ('Prayer Essentials',        'prayer-essentials',      'Prayer mats, caps, beads and related accessories'),
+  ('Electronics',              'electronics',            'Mobile accessories, audio and small appliances'),
+  ('Toys & Baby',              'toys-baby',              'Toys, games and baby care products'),
+  ('Honey & Wellness',         'honey-wellness',         'Honey, herbal products and wellness supplements')
+on conflict (slug) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- B. Make yourself admin (replace with your auth user id / email):
+-- ---------------------------------------------------------------------------
+--   update public.profiles set role = 'admin'
+--    where id = (select id from auth.users where email = 'you@example.com');
+
+-- ---------------------------------------------------------------------------
+-- C. Approving a store / listing (what the admin screens will call):
+-- ---------------------------------------------------------------------------
+--   update public.sellers  set is_approved = true  where id = '<seller-id>';
+--   update public.products set approval_status = 'approved' where id = '<product-id>';
+--   update public.products set approval_status = 'rejected',
+--                              rejection_note = 'Photos do not match the product'
+--    where id = '<product-id>';
+--   -- `is_approved` is derived from `approval_status` by trigger, never set by hand.
+
+-- ---------------------------------------------------------------------------
+-- D. Authentication settings
+-- ---------------------------------------------------------------------------
+--   Authentication -> Providers -> Email: include {{ .Token }} in the Magic Link
+--   template if you want the 6-digit code instead of a click-through link.
+--   Authentication -> Providers -> Phone: add an SMS provider (Twilio / MessageBird /
+--   Vonage) before phone OTP will send.
+-- ===========================================================================

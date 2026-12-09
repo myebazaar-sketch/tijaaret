@@ -1,0 +1,84 @@
+/**
+ * Buyer order read models (dashboard + order detail with review entry points).
+ */
+
+import type { DbClient } from '@/lib/supabaseServer';
+import type { OrderStatus } from '@/lib/types';
+
+export interface BuyerOrderSummary {
+  id: string;
+  total: number | string;
+  status: OrderStatus;
+  payment_method: string;
+  created_at: string;
+  seller: { store_name: string; store_slug: string } | null;
+  order_items: { count: number }[];
+}
+
+export interface BuyerOrderItemRow {
+  id: string;
+  qty: number;
+  price: number | string;
+  product: { id: string; name: string; slug: string; images: string[] } | null;
+}
+
+export interface BuyerOrderDetail {
+  id: string;
+  total: number | string;
+  status: OrderStatus;
+  payment_method: string;
+  address: Record<string, string | undefined> | null;
+  created_at: string;
+  seller: { store_name: string; store_slug: string } | null;
+  items: BuyerOrderItemRow[];
+}
+
+export async function listBuyerOrders(db: DbClient, buyerId: string): Promise<BuyerOrderSummary[]> {
+  const { data, error } = await db
+    .from('orders')
+    .select(
+      'id, total, status, payment_method, created_at, seller:sellers!orders_seller_id_fkey ( store_name, store_slug ), order_items(count)',
+    )
+    .eq('buyer_id', buyerId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('[orders.listBuyerOrders]', error.message);
+    return [];
+  }
+
+  return (data ?? []) as unknown as BuyerOrderSummary[];
+}
+
+export async function getBuyerOrder(
+  db: DbClient,
+  orderId: string,
+): Promise<BuyerOrderDetail | null> {
+  const { data, error } = await db
+    .from('orders')
+    .select(
+      `id, total, status, payment_method, address, created_at,
+       seller:sellers!orders_seller_id_fkey ( store_name, store_slug ),
+       items:order_items ( id, qty, price, product:products!order_items_product_id_fkey ( id, name, slug, images ) )`,
+    )
+    .eq('id', orderId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('[orders.getBuyerOrder]', error.message);
+    return null;
+  }
+
+  return (data as unknown as BuyerOrderDetail | null) ?? null;
+}
+
+/** Product ids this buyer has already reviewed — used to hide the review form. */
+export async function getReviewedProductIds(db: DbClient, buyerId: string): Promise<Set<string>> {
+  const { data, error } = await db
+    .from('reviews')
+    .select('product_id')
+    .eq('buyer_id', buyerId);
+
+  if (error) return new Set();
+  return new Set(((data ?? []) as { product_id: string }[]).map((row) => row.product_id));
+}

@@ -1,0 +1,258 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { buildMetadata, truncate } from '@/lib/seo';
+import { env } from '@/lib/env';
+import { getAttributeFields } from '@/lib/catalog';
+import {
+  getMoreFromSeller,
+  getProductBySlug,
+  getProductRating,
+  getProductSlugs,
+} from '@/lib/queries/products';
+import { getSellerBySlug } from '@/lib/queries/sellers';
+import { listProductReviews } from '@/lib/queries/reviews';
+import { discountPercent, formatPrice } from '@/lib/utils';
+import { ProductCard } from '@/components/product/ProductCard';
+import { ProductGallery } from '@/components/product/ProductGallery';
+import { ProductBadges } from '@/components/product/ProductBadges';
+import { AddToCartPanel } from '@/components/product/AddToCartPanel';
+import { StarRating } from '@/components/common/StarRating';
+import { ReviewsSection } from '@/components/reviews/ReviewsSection';
+import { BreadcrumbJsonLd, ProductJsonLd } from '@/components/JsonLd';
+
+export const revalidate = 900;
+
+interface PageProps {
+  params: Promise<{ slug: string }>;
+}
+
+/** Pre-render the newest 100 products at build time; the rest are ISR on demand. */
+export async function generateStaticParams() {
+  const slugs = await getProductSlugs(100);
+  return slugs.map(({ slug }) => ({ slug }));
+}
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const product = await getProductBySlug(slug);
+
+  if (!product) {
+    return buildMetadata({
+      title: 'Product not found',
+      description: 'This product is unavailable or has not been approved.',
+      path: `/product/${slug}`,
+      noIndex: true,
+    });
+  }
+
+  // Exact title format from the spec: "[Product Name] | [Store Name] on Tijaaret"
+  const storeName = product.seller?.store_name ?? env.siteName;
+
+  return buildMetadata({
+    title: `${product.name} | ${storeName} on ${env.siteName}`,
+    absoluteTitle: `${product.name} | ${storeName} on ${env.siteName}`,
+    description:
+      product.short_description ??
+      product.description ??
+      `Buy ${product.name} online from ${storeName} on ${env.siteName}.`,
+    path: `/product/${product.slug}`,
+    image: product.images[0] ?? null,
+    type: 'website',
+    keywords: [product.name, product.category?.name, storeName].filter(Boolean) as string[],
+    modifiedTime: product.updated_at,
+  });
+}
+
+export default async function ProductPage({ params }: PageProps) {
+  const { slug } = await params;
+  const product = await getProductBySlug(slug);
+  if (!product) notFound();
+
+  // The seller row is needed for the JSON-LD Offer and the "visit store" link.
+  const [seller, rating, moreFromSeller, reviews] = await Promise.all([
+    product.seller ? getSellerBySlug(product.seller.store_slug) : Promise.resolve(null),
+    getProductRating(product.id),
+    getMoreFromSeller(product.seller_id, product.id, 4),
+    listProductReviews(product.id),
+  ]);
+
+  const off = discountPercent(Number(product.price), product.mrp ? Number(product.mrp) : null);
+  const inStock = product.stock > 0;
+
+  const attributeRows = Object.entries(product.attributes ?? {}).map(([key, value]) => ({
+    label:
+      getAttributeFields(product.category?.slug).find((field) => field.key === key)?.label ??
+      key.replace(/_/g, ' '),
+    value,
+  }));
+
+  const breadcrumb = [
+    { name: 'Home', path: '/' },
+    ...(product.category
+      ? [{ name: product.category.name, path: `/category/${product.category.slug}` }]
+      : []),
+    { name: product.name },
+  ];
+
+  return (
+    <>
+      <BreadcrumbJsonLd items={breadcrumb} />
+      {seller && (
+        <ProductJsonLd
+          product={product}
+          seller={seller}
+          ratingAverage={rating.average}
+          ratingCount={rating.count}
+        />
+      )}
+
+      <div className="container-page py-8">
+        {/* ---------------------------- Breadcrumbs --------------------------- */}
+        <nav aria-label="Breadcrumb" className="mb-6 text-xs text-ink-mute">
+          <ol className="flex flex-wrap items-center gap-2">
+            <li>
+              <Link href="/" className="hover:text-brand-700">
+                Home
+              </Link>
+            </li>
+            {product.category && (
+              <>
+                <li aria-hidden>/</li>
+                <li>
+                  <Link href={`/category/${product.category.slug}`} className="hover:text-brand-700">
+                    {product.category.name}
+                  </Link>
+                </li>
+              </>
+            )}
+            <li aria-hidden>/</li>
+            <li className="max-w-[16rem] truncate font-medium text-ink">{product.name}</li>
+          </ol>
+        </nav>
+
+        <div className="grid gap-10 lg:grid-cols-2">
+          {/* ----------------------------- Gallery ---------------------------- */}
+          <ProductGallery images={product.images} alt={product.name} />
+
+          {/* ------------------------------ Details -------------------------- */}
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              {product.seller && (
+                <Link
+                  href={`/seller/${product.seller.store_slug}`}
+                  className="text-sm font-semibold text-brand-700 hover:underline"
+                >
+                  {product.seller.store_name}
+                </Link>
+              )}
+              <span className="badge gap-1 border border-brand-200 bg-brand-50 text-brand-800">
+                <span aria-hidden>✓</span> Verified Seller
+              </span>
+            </div>
+
+            <h1 className="mt-2 text-2xl font-bold leading-tight tracking-tight text-ink sm:text-3xl">
+              {product.name}
+            </h1>
+
+            {rating.count > 0 && (
+              <div className="mt-2">
+                <StarRating value={rating.average} count={rating.count} size="md" />
+              </div>
+            )}
+
+            <div className="mt-3">
+              <ProductBadges
+                isVeg={product.is_veg}
+                isHalal={product.is_halal}
+                isAlcoholFree={product.is_alcohol_free}
+                certificationNote={product.certification_note}
+              />
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-baseline gap-3">
+              <span className="text-3xl font-bold text-ink">{formatPrice(product.price)}</span>
+              {product.mrp && Number(product.mrp) > Number(product.price) && (
+                <>
+                  <span className="text-base text-ink-mute line-through">
+                    {formatPrice(product.mrp)}
+                  </span>
+                  <span className="badge bg-gold-100 text-gold-800">{off}% off</span>
+                </>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-ink-mute">Inclusive of all taxes</p>
+
+            <p className="mt-3 text-sm">
+              {inStock ? (
+                <span className="font-medium text-brand-700">
+                  In stock{product.stock <= 10 ? ` — only ${product.stock} left` : ''}
+                </span>
+              ) : (
+                <span className="font-medium text-red-700">Out of stock</span>
+              )}
+            </p>
+
+            <AddToCartPanel stock={product.stock} />
+
+            {product.short_description && (
+              <p className="mt-6 border-t border-stone-200 pt-6 text-sm leading-relaxed text-ink-soft">
+                {product.short_description}
+              </p>
+            )}
+
+            {attributeRows.length > 0 && (
+              <dl className="mt-6 grid gap-x-6 gap-y-3 border-t border-stone-200 pt-6 text-sm sm:grid-cols-2">
+                {attributeRows.map((row) => (
+                  <div key={row.label} className="flex justify-between gap-4">
+                    <dt className="capitalize text-ink-mute">{row.label}</dt>
+                    <dd className="text-right font-medium text-ink">{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+
+            {product.description && (
+              <div className="mt-6 border-t border-stone-200 pt-6">
+                <h2 className="text-sm font-semibold text-ink">Product details</h2>
+                <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-soft">
+                  {truncate(product.description, 6000)}
+                </p>
+              </div>
+            )}
+
+            {product.certification_note && (
+              <p className="mt-4 text-xs text-ink-mute">
+                Certification declared by the seller: {product.certification_note}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <ReviewsSection reviews={reviews} average={rating.average} count={rating.count} />
+
+        {/* ------------------------ More from this seller -------------------- */}
+        {moreFromSeller.length > 0 && product.seller && (
+          <section className="mt-16">
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="text-lg font-bold text-ink">More from {product.seller.store_name}</h2>
+              <Link
+                href={`/seller/${product.seller.store_slug}`}
+                className="text-sm font-medium text-brand-700 hover:underline"
+              >
+                Visit store
+              </Link>
+            </div>
+            <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              {moreFromSeller.map((item) => (
+                <li key={item.id}>
+                  <ProductCard product={item} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+    </>
+  );
+}

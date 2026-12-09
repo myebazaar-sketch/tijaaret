@@ -1,0 +1,107 @@
+import type { Metadata, Viewport } from 'next';
+import { env, getSiteUrl } from '@/lib/env';
+import { OrganizationJsonLd } from '@/components/JsonLd';
+import './globals.css';
+
+/**
+ * Root layout.
+ *
+ * Deliberately does NOT read cookies/session so that public routes can be
+ * statically rendered and CDN-cached (critical for SEO). The signed-in state is
+ * hydrated by a small client component in the header instead.
+ */
+
+const siteUrl = getSiteUrl();
+
+export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
+
+  // The template is applied to any page that sets a plain string title.
+  // Home title: "Tijaaret.com - Niyat Saaf, Deal Laajawab"
+  title: {
+    default: `${env.siteName}.com - ${env.siteTagline}`,
+    template: `%s | ${env.siteName}.com`,
+  },
+  description:
+    'Shop fashion, grocery, home, beauty, electronics and more from verified ' +
+    'independent sellers across India. Fair prices, secure checkout, fast delivery.',
+
+  applicationName: env.siteName,
+  keywords: [
+    'online marketplace india',
+    'multi seller marketplace',
+    'buy online india',
+    'verified sellers',
+    'fashion online',
+    'grocery online',
+    'home and kitchen',
+    'attars and fragrance',
+  ],
+  authors: [{ name: env.siteName, url: siteUrl }],
+  creator: env.siteName,
+  publisher: env.siteName,
+  category: 'shopping',
+
+  alternates: { canonical: '/' },
+
+  formatDetection: { telephone: false, email: false, address: false },
+
+  openGraph: {
+    type: 'website',
+    siteName: env.siteName,
+    locale: 'en_IN',
+    url: siteUrl,
+    title: `${env.siteName}.com - ${env.siteTagline}`,
+    description:
+      'A general online marketplace for buyers across India, with verified sellers and fair prices.',
+  },
+
+  twitter: {
+    card: 'summary_large_image',
+    title: `${env.siteName}.com - ${env.siteTagline}`,
+    description:
+      'A general online marketplace for buyers across India, with verified sellers and fair prices.',
+  },
+
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+      'max-video-preview': -1,
+    },
+  },
+
+  ...(env.googleSiteVerification || env.bingSiteVerification
+    ? {
+        verification: {
+          ...(env.googleSiteVerification ? { google: env.googleSiteVerification } : {}),
+          ...(env.bingSiteVerification
+            ? { other: { 'msvalidate.01': env.bingSiteVerification } }
+            : {}),
+        },
+      }
+    : {}),
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: '#0F7A4D',
+  colorScheme: 'light',
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en-IN" suppressHydrationWarning>
+      <body>
+        {children}
+        {/* Organization + WebSite JSON-LD, emitted once for the whole site. */}
+        <OrganizationJsonLd />
+      </body>
+    </html>
+  );
+}

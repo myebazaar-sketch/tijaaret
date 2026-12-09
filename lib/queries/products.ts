@@ -1,0 +1,274 @@
+/**
+ * Product queries.
+ *
+ * Everything here reads through the ANONYMOUS, cookie-free client, so the
+ * database only ever returns rows the public is allowed to see
+ * (approval_status = 'approved' AND is_active = true) — enforced by RLS, not by us.
+ */
+
+import { getPublicClientOrNull, type DbClient } from '@/lib/supabaseServer';
+import type { ProductWithRelations } from '@/lib/types';
+
+/** Columns + joined store & category, reused by every product query. */
+const PRODUCT_WITH_RELATIONS = `
+  id, seller_id, category_id, name, slug, short_description, description,
+  price, mrp, stock, images, attributes,
+  is_halal, is_veg, is_alcohol_free, certification_note,
+  approval_status, rejection_note, is_approved, is_active, created_at, updated_at,
+  seller:sellers!products_seller_id_fkey ( id, store_name, store_slug, logo, city, state ),
+  category:categories!products_category_id_fkey ( id, name, slug )
+`;
+
+/** Columns for the seller's own rows (no store join needed). */
+const PRODUCT_SELLER_COLUMNS = `
+  id, seller_id, category_id, name, slug, short_description, description,
+  price, mrp, stock, images, attributes,
+  is_halal, is_veg, is_alcohol_free, certification_note,
+  approval_status, rejection_note, is_approved, is_active, created_at, updated_at,
+  category:categories!products_category_id_fkey ( id, name, slug )
+`;
+
+export type ProductSort = 'newest' | 'price-asc' | 'price-desc';
+
+export interface ListProductsOptions {
+  categoryId?: string | null;
+  sellerId?: string | null;
+  limit?: number;
+  offset?: number;
+  sort?: ProductSort;
+}
+
+export interface ListProductsResult {
+  items: ProductWithRelations[];
+  total: number;
+}
+
+/** Paginated catalogue listing. */
+export async function listProducts({
+  categoryId,
+  sellerId,
+  limit = 24,
+  offset = 0,
+  sort = 'newest',
+}: ListProductsOptions = {}): Promise<ListProductsResult> {
+  const db = getPublicClientOrNull();
+  if (!db) return { items: [], total: 0 };
+
+  let query = db
+    .from('products')
+    .select(PRODUCT_WITH_RELATIONS, { count: 'exact' })
+    .eq('is_approved', true)
+    .eq('is_active', true);
+
+  if (categoryId) query = query.eq('category_id', categoryId);
+  if (sellerId) query = query.eq('seller_id', sellerId);
+
+  if (sort === 'price-asc') {
+    query = query.order('price', { ascending: true });
+  } else if (sort === 'price-desc') {
+    query = query.order('price', { ascending: false });
+  } else {
+    query = query.order('created_at', { ascending: false });
+  }
+
+  const { data, error, count } = await query.range(offset, offset + limit - 1);
+
+  if (error) {
+    console.error('[products.listProducts]', error.message);
+    return { items: [], total: 0 };
+  }
+
+  return {
+    items: (data ?? []) as unknown as ProductWithRelations[],
+    total: count ?? 0,
+  };
+}
+
+/** Single product page lookup by slug. Returns null when not publicly visible. */
+export async function getProductBySlug(slug: string): Promise<ProductWithRelations | null> {
+  const db = getPublicClientOrNull();
+  if (!db) return null;
+
+  const { data, error } = await db
+    .from('products')
+    .select(PRODUCT_WITH_RELATIONS)
+    .eq('slug', slug)
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (error) {
+    console.error('[products.getProductBySlug]', error.message);
+    return null;
+  }
+
+  return (data as unknown as ProductWithRelations | null) ?? null;
+}
+
+/**
+ * Full-text-ish search. PostgREST's `or` filter is comma/placeholder based, so
+ * the term is sanitised before interpolation. Backed by the pg_trgm GIN indexes.
+ */
+export async function searchProducts(term: string, limit = 24): Promise<ProductWithRelations[]> {
+  const db = getPublicClientOrNull();
+  if (!db) return [];
+
+  const q = term
+    .replace(/[%,()*\\:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  if (!q) return [];
+
+  const { data, error } = await db
+    .from('products')
+    .select(PRODUCT_WITH_RELATIONS)
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .or(`name.ilike.%${q}%,short_description.ilike.%${q}%,description.ilike.%${q}%`)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    console.error('[products.searchProducts]', error.message);
+    return [];
+  }
+
+  return (data ?? []) as unknown as ProductWithRelations[];
+}
+
+/** Same category, different product. */
+export async function getRelatedProducts(
+  categoryId: string | null,
+  excludeProductId: string,
+  limit = 4,
+): Promise<ProductWithRelations[]> {
+  const db = getPublicClientOrNull();
+  if (!db || !categoryId) return [];
+
+  const { data, error } = await db
+    .from('products')
+    .select(PRODUCT_WITH_RELATIONS)
+    .eq('category_id', categoryId)
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .neq('id', excludeProductId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) return [];
+  return (data ?? []) as unknown as ProductWithRelations[];
+}
+
+/** Other live listings from the same store — the "More from this seller" rail. */
+export async function getMoreFromSeller(
+  sellerId: string,
+  excludeProductId: string,
+  limit = 4,
+): Promise<ProductWithRelations[]> {
+  const db = getPublicClientOrNull();
+  if (!db) return [];
+
+  const { data, error } = await db
+    .from('products')
+    .select(PRODUCT_WITH_RELATIONS)
+    .eq('seller_id', sellerId)
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .neq('id', excludeProductId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) return [];
+  return (data ?? []) as unknown as ProductWithRelations[];
+}
+
+export interface ProductRating {
+  average: number;
+  count: number;
+}
+
+/** Aggregate a product's reviews (ratings are small, so this stays cheap). */
+export async function getProductRating(productId: string): Promise<ProductRating> {
+  const db = getPublicClientOrNull();
+  if (!db) return { average: 0, count: 0 };
+
+  const { data, error } = await db.from('reviews').select('rating').eq('product_id', productId);
+
+  if (error || !data || data.length === 0) return { average: 0, count: 0 };
+
+  const rows = data as { rating: number }[];
+  const sum = rows.reduce((acc, row) => acc + row.rating, 0);
+  return { average: sum / rows.length, count: rows.length };
+}
+
+/** Slug list for `app/sitemap.ts`. */
+export async function getProductSlugs(
+  limit = 5000,
+): Promise<{ slug: string; updated_at: string }[]> {
+  const db = getPublicClientOrNull();
+  if (!db) return [];
+
+  const { data, error } = await db
+    .from('products')
+    .select('slug, updated_at')
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .order('updated_at', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    console.error('[products.getProductSlugs]', error.message);
+    return [];
+  }
+
+  return (data ?? []) as { slug: string; updated_at: string }[];
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Seller dashboard (authenticated)                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Products owned by a store, including drafts, pending and rejected rows.
+ * Requires the user-scoped client so RLS can prove ownership.
+ */
+export async function listSellerProducts(
+  db: DbClient,
+  sellerId: string,
+): Promise<{ items: ProductWithRelations[]; total: number }> {
+  const { data, error, count } = await db
+    .from('products')
+    .select(PRODUCT_SELLER_COLUMNS, { count: 'exact' })
+    .eq('seller_id', sellerId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('[products.listSellerProducts]', error.message);
+    return { items: [], total: 0 };
+  }
+
+  return {
+    items: (data ?? []) as unknown as ProductWithRelations[],
+    total: count ?? 0,
+  };
+}
+
+/** Single product for the owner (any status), used by the edit screen. */
+export async function getSellerProductById(
+  db: DbClient,
+  productId: string,
+): Promise<ProductWithRelations | null> {
+  const { data, error } = await db
+    .from('products')
+    .select(PRODUCT_SELLER_COLUMNS)
+    .eq('id', productId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('[products.getSellerProductById]', error.message);
+    return null;
+  }
+
+  return (data as unknown as ProductWithRelations | null) ?? null;
+}

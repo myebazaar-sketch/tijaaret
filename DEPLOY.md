@@ -1,0 +1,165 @@
+# Deploy walkthrough
+
+Three steps, in this order: **GitHub → Supabase → Vercel**.
+
+---
+
+## Step 1 — Create the GitHub repo and push
+
+The workspace is already a git repo with `origin` pointing at
+`https://github.com/myebazaar-sketch/tijaaret`. If you want a *new* repo, drop the old
+remote first.
+
+### Option A — with the `gh` CLI (fastest)
+
+```bash
+# from the project root
+git add .
+git commit -m "feat: marketplace foundation (schema, RLS, SEO, auth, middleware)"
+
+# create + push a brand new repo in one shot (omit if using the existing repo)
+gh repo create tijaaret --private --source=. --remote=origin --push
+```
+
+### Option B — with the GitHub website
+
+1. <https://github.com/new> → name it `tijaaret` → **Private** → *do not* add a README,
+   `.gitignore` or licence (this repo already has them).
+2. Then locally:
+
+```bash
+git add .
+git commit -m "feat: marketplace foundation (schema, RLS, SEO, auth, middleware)"
+git branch -M main
+
+# point at the new repo (replace USER/REPO)
+git remote set-url origin https://github.com/USER/REPO.git
+
+git push -u origin main
+```
+
+### Verify before pushing
+
+```bash
+git status --short          # .env.local must NOT appear
+git ls-files | grep -i env  # only .env.example should print
+```
+
+`.gitignore` already excludes `.env`, `.env.local`, `.env*.local`, `.next/`, `node_modules/`
+and `.vercel/`. **Never commit real keys.**
+
+---
+
+## Step 2 — Create the Supabase project and run the SQL
+
+1. <https://supabase.com/dashboard> → **New project**
+   - Name: `tijaaret`
+   - Database password: store it in a password manager
+   - Region: closest to your buyers (e.g. `Mumbai / ap-south-1`)
+2. **Project Settings → API** — copy three values:
+   - `Project URL` → `NEXT_PUBLIC_SUPABASE_URL`
+   - `anon public` key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `service_role` secret → `SUPABASE_SERVICE_ROLE_KEY` (server-only, never in the browser)
+3. **SQL Editor → New query** → paste the entire contents of `supabase/schema.sql` → **Run**.
+   Expected: `Success. No rows returned`. The script is idempotent, so you can re-run it after
+   any schema change.
+4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`
+   (public read, owner-scoped writes). Confirm all three exist.
+5. **Authentication → Providers**
+   - **Email**: enabled by default. Under **Email Templates → Magic Link**, include
+     `{{ .Token }}` in the body if you want the 6-digit code instead of a click-through link.
+   - **Phone**: add Twilio (or MessageBird / Vonage) credentials. Phone OTP will not send
+     without an SMS provider.
+6. **Authentication → URL Configuration**
+   - Site URL: `http://localhost:3000` for now (change to your Vercel domain in step 3)
+   - Redirect URLs: add `http://localhost:3000/auth/callback` and
+     `https://your-domain.com/auth/callback`
+7. **Make yourself admin** — sign up once through `/login`, then run:
+
+```sql
+update public.profiles
+set role = 'admin'
+where id = (select id from auth.users where email = 'you@example.com');
+```
+
+8. **Seed categories** (real categories only — no dummy products):
+
+```sql
+insert into public.categories (name, slug, description) values
+  ('Whole Spices',      'whole-spices',  'Cardamom, cloves, cinnamon and more'),
+  ('Ground Spices',     'ground-spices', 'Freshly milled masalas'),
+  ('Dry Fruits',        'dry-fruits',    'Almonds, cashews, pistachios'),
+  ('Pickles',           'pickles',       'Traditional achar'),
+  ('Teas & Infusions',  'teas',          'Loose leaf and herbal blends')
+on conflict (slug) do nothing;
+```
+
+### Sanity check the RLS model
+
+In the SQL editor you run as `postgres` and bypass RLS, so test as a real user:
+
+```sql
+-- Should return 0 rows in the browser/anon context (no approved products yet)
+select count(*) from public.products;
+```
+
+---
+
+## Step 3 — Connect Vercel
+
+1. <https://vercel.com/new> → **Import Git Repository** → pick `tijaaret`.
+2. Framework preset: **Next.js** (auto-detected). Build command `next build`, output
+   `.next` — leave the defaults. Root directory: `./` (the app is at the repo root).
+3. **Environment Variables** — add all of these for *Production*, *Preview* and *Development*:
+
+   | Name                             | Value                                    |
+   | -------------------------------- | ---------------------------------------- |
+   | `NEXT_PUBLIC_SUPABASE_URL`       | `https://xxxx.supabase.co`               |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY`  | anon public key                          |
+   | `SUPABASE_SERVICE_ROLE_KEY`      | service_role key (**Sensitive** ✔)       |
+   | `NEXT_PUBLIC_SITE_URL`           | `https://your-domain.com`                |
+   | `NEXT_PUBLIC_SITE_NAME`          | `Tijaaret`                               |
+   | `NEXT_PUBLIC_SITE_TAGLINE`       | `Niyat Saaf, Deal Laajawab`              |
+
+   `NEXT_PUBLIC_SITE_URL` must be the **final** domain (no trailing slash) — it drives
+   canonical tags, `sitemap.xml` and `robots.txt`.
+
+4. **Deploy**.
+5. Add your domain (**Settings → Domains**), then update `NEXT_PUBLIC_SITE_URL` to that
+   domain and **redeploy** so canonicals and the sitemap use it.
+6. Go back to **Supabase → Authentication → URL Configuration** and set the Site URL /
+   redirect URLs to the production domain.
+7. Verify:
+   - `https://your-domain.com/api/health` → `{"ok":true,"supabaseConfigured":true}`
+   - `https://your-domain.com/sitemap.xml` → real product/store/category URLs
+   - `https://your-domain.com/robots.txt` → sitemap pointer present
+   - `/product/<slug>` view-source → `<script type="application/ld+json">` with `"@type":"Product"`
+   - `/seller/dashboard` while signed out → redirects to `/login?next=%2Fseller%2Fdashboard`
+8. **Google Search Console** → add the domain → submit `/sitemap.xml`
+   (Bing Webmaster Tools too, if you want). Add the verification token to the env vars
+   (`NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`, `NEXT_PUBLIC_BING_SITE_VERIFICATION`) and redeploy.
+
+---
+
+## Optional — Supabase CLI (migrations instead of copy-paste)
+
+```bash
+npm i -g supabase
+supabase login
+supabase link --project-ref <your-project-ref>
+cp supabase/schema.sql supabase/migrations/0001_init.sql
+supabase db push
+```
+
+This keeps the schema versioned alongside the code, which matters once more than one person
+touches the database.
+
+---
+
+## Known next milestones
+
+1. Seller onboarding form (`/become-a-seller` → creates the `sellers` row).
+2. Product create/edit with image upload to `product-images`.
+3. Admin approve/reject server actions on `/admin`.
+4. Cart + checkout (order split per seller) and buyer order history.
+5. Verified-purchase reviews on the product page.

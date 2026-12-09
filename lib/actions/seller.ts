@@ -1,0 +1,384 @@
+'use server';
+
+/**
+ * Seller mutations.
+ *
+ * A "use server" module may only export async functions, so all payload types
+ * live in `lib/types.ts`.
+ *
+ * Security model: every write goes through the *user-scoped* client, so RLS and
+ * the guard triggers decide what is allowed. Sellers can never approve their own
+ * store or listings — those columns are forced by database triggers.
+ */
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { createSupabaseAdminClient } from '@/lib/supabaseAdmin';
+import { createSupabaseServerClient, type DbClient } from '@/lib/supabaseServer';
+import { env, isSupabaseConfigured } from '@/lib/env';
+import { getCurrentSeller, getCurrentUser } from '@/lib/auth/session';
+import { slugify } from '@/lib/utils';
+import type {
+  ActionResult,
+  ProductInput,
+  StoreRegisterInput,
+  StoreSettingsInput,
+} from '@/lib/types';
+
+// Typed as the error variant only, so it is assignable to every ActionResult<T>.
+const NOT_CONNECTED = {
+  ok: false as const,
+  error: 'The marketplace database is not connected yet. Add your Supabase keys and retry.',
+};
+
+/* -------------------------------------------------------------------------- */
+/*  Helpers                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Finds a free slug. Uses the service-role client when available because RLS
+ * hides drafts/unapproved rows from the anon client (which would make an
+ * "available" answer wrong).
+ */
+async function slugIsTaken(db: DbClient, table: string, column: string, slug: string) {
+  const { data, error } = await db.from(table).select('id').eq(column, slug).limit(1);
+  if (error) return false;
+  return (data ?? []).length > 0;
+}
+
+async function uniqueSlug(
+  privilegedDb: DbClient | null,
+  userDb: DbClient,
+  table: string,
+  column: string,
+  base: string,
+): Promise<string> {
+  const db = privilegedDb ?? userDb;
+  const root = slugify(base) || 'item';
+
+  let candidate = root;
+  for (let i = 2; i <= 50; i += 1) {
+    if (!(await slugIsTaken(db, table, column, candidate))) return candidate;
+    candidate = `${root}-${i}`;
+  }
+  return `${root}-${Date.now()}`;
+}
+
+function privilegedClient(): DbClient | null {
+  if (!env.serviceRoleKey) return null;
+  try {
+    return createSupabaseAdminClient();
+  } catch {
+    return null;
+  }
+}
+
+function firstIssue(error: z.ZodError): { message: string; fieldErrors: Record<string, string> } {
+  const fieldErrors: Record<string, string> = {};
+  for (const issue of error.issues) {
+    const key = String(issue.path[0] ?? 'form');
+    fieldErrors[key] ??= issue.message;
+  }
+  return { message: error.issues[0]?.message ?? 'Please check the form.', fieldErrors };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  1. Store registration                                                     */
+/* -------------------------------------------------------------------------- */
+
+const storeSchema = z.object({
+  storeName: z.string().trim().min(3, 'Store name must be at least 3 characters.').max(80),
+  storeSlug: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use lowercase letters, numbers and single hyphens.'),
+  ownerName: z.string().trim().min(2, 'Owner name is required.').max(80),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[+]?[0-9\s-]{8,15}$/, 'Enter a valid phone number.'),
+  email: z.string().trim().email('Enter a valid email address.'),
+  city: z.string().trim().min(2, 'City is required.').max(60),
+  state: z.string().trim().min(2, 'State is required.').max(60),
+  description: z.string().trim().min(20, 'Write at least 20 characters.').max(2000),
+  logo: z.string().trim().min(1, 'Upload a store logo.'),
+  banner: z.string().trim().min(1, 'Upload a store banner.'),
+  gst: z.string().trim().max(20).optional().default(''),
+  fssai: z.string().trim().max(20).optional().default(''),
+});
+
+/** Live availability check used by the registration form (debounced). */
+export async function checkStoreSlug(rawSlug: string): Promise<{ available: boolean }> {
+  if (!isSupabaseConfigured) return { available: false };
+
+  const slug = slugify(rawSlug ?? '');
+  if (!slug) return { available: false };
+
+  const db = privilegedClient() ?? (await createSupabaseServerClient());
+  const taken = await slugIsTaken(db, 'sellers', 'store_slug', slug);
+  return { available: !taken };
+}
+
+export async function registerStore(
+  input: StoreRegisterInput,
+): Promise<ActionResult<{ storeSlug: string }>> {
+  if (!isSupabaseConfigured) return NOT_CONNECTED;
+
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: 'Please sign in before opening a store.' };
+
+  const existing = await getCurrentSeller();
+  if (existing) {
+    return { ok: false, error: 'You already have a store. Redirecting to your dashboard…' };
+  }
+
+  const parsed = storeSchema.safeParse(input);
+  if (!parsed.success) {
+    const { message, fieldErrors } = firstIssue(parsed.error);
+    return { ok: false, error: message, fieldErrors };
+  }
+
+  const data = parsed.data;
+  const db = await createSupabaseServerClient();
+  const slug = await uniqueSlug(privilegedClient(), db, 'sellers', 'store_slug', data.storeSlug);
+
+  const { error } = await db.from('sellers').insert({
+    user_id: user.id,
+    store_name: data.storeName,
+    store_slug: slug,
+    owner_name: data.ownerName,
+    description: data.description,
+    logo: data.logo,
+    banner: data.banner,
+    city: data.city,
+    state: data.state,
+    gst: data.gst || null,
+    fssai: data.fssai || null,
+  });
+
+  if (error) {
+    // 23505 = unique violation (someone took the slug in the last second).
+    if (error.code === '23505') {
+      return {
+        ok: false,
+        error: 'That store URL is already taken.',
+        fieldErrors: { storeSlug: 'This store URL is already in use.' },
+      };
+    }
+    return { ok: false, error: error.message };
+  }
+
+  // Promote the buyer account to a seller and store the owner's display name.
+  // The `guard_profile_role` trigger explicitly allows buyer -> seller.
+  await db.from('profiles').update({ name: data.ownerName, role: 'seller' }).eq('id', user.id);
+
+  revalidatePath('/seller/dashboard');
+  revalidatePath('/');
+  return { ok: true, data: { storeSlug: slug } };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  2. Store settings                                                         */
+/* -------------------------------------------------------------------------- */
+
+const settingsSchema = storeSchema
+  .omit({ storeSlug: true, email: true })
+  .extend({
+    // Logo/banner may be kept as-is when the seller does not re-upload.
+    logo: z.string().trim().optional().default(''),
+    banner: z.string().trim().optional().default(''),
+  });
+
+export async function updateStoreSettings(
+  input: StoreSettingsInput,
+): Promise<ActionResult<null>> {
+  if (!isSupabaseConfigured) return NOT_CONNECTED;
+
+  const seller = await getCurrentSeller();
+  if (!seller) return { ok: false, error: 'No store found for this account.' };
+
+  const parsed = settingsSchema.safeParse(input);
+  if (!parsed.success) {
+    const { message, fieldErrors } = firstIssue(parsed.error);
+    return { ok: false, error: message, fieldErrors };
+  }
+
+  const data = parsed.data;
+  const db = await createSupabaseServerClient();
+
+  const { error } = await db
+    .from('sellers')
+    .update({
+      store_name: data.storeName,
+      owner_name: data.ownerName,
+      description: data.description,
+      city: data.city,
+      state: data.state,
+      gst: data.gst || null,
+      fssai: data.fssai || null,
+      ...(data.logo ? { logo: data.logo } : {}),
+      ...(data.banner ? { banner: data.banner } : {}),
+    })
+    .eq('id', seller.id);
+
+  if (error) return { ok: false, error: error.message };
+
+  // The contact number lives on the profile, not on the store: buyers never see
+  // it and other sellers cannot read it (RLS keeps profiles private).
+  if (data.phone) {
+    const user = await getCurrentUser();
+    if (user) await db.from('profiles').update({ phone: data.phone }).eq('id', user.id);
+  }
+
+  revalidatePath('/seller/dashboard/settings');
+  revalidatePath(`/seller/${seller.store_slug}`);
+  return { ok: true, data: null };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  3. Products                                                               */
+/* -------------------------------------------------------------------------- */
+
+const productSchema = z.object({
+  name: z.string().trim().min(3, 'Product name must be at least 3 characters.').max(140),
+  categoryId: z.string().uuid('Choose a category.'),
+  price: z.coerce.number().min(0, 'Price cannot be negative.'),
+  mrp: z.coerce.number().min(0, 'MRP cannot be negative.').nullable(),
+  stock: z.coerce.number().int('Stock must be a whole number.').min(0, 'Stock cannot be negative.'),
+  shortDescription: z.string().trim().max(200).optional().default(''),
+  description: z.string().trim().max(8000).optional().default(''),
+  images: z
+    .array(z.string().trim().url('Image URL is invalid.'))
+    .min(1, 'Add at least one product image.')
+    .max(5, 'You can add up to 5 images.'),
+  attributes: z.record(z.string(), z.string()).optional().default({}),
+  isHalal: z.boolean().optional().default(false),
+  isVeg: z.enum(['veg', 'non_veg', 'na']).optional().default('na'),
+  isAlcoholFree: z.boolean().optional().default(false),
+  certificationNote: z.string().trim().max(160).optional().default(''),
+  isActive: z.boolean().optional().default(true),
+  id: z.string().uuid().optional(),
+});
+
+export async function saveProduct(input: ProductInput): Promise<ActionResult<{ id: string }>> {
+  if (!isSupabaseConfigured) return NOT_CONNECTED;
+
+  const seller = await getCurrentSeller();
+  if (!seller) return { ok: false, error: 'Open a store before adding products.' };
+
+  const parsed = productSchema.safeParse(input);
+  if (!parsed.success) {
+    const { message, fieldErrors } = firstIssue(parsed.error);
+    return { ok: false, error: message, fieldErrors };
+  }
+
+  const data = parsed.data;
+  const db = await createSupabaseServerClient();
+
+  // Empty attribute values are dropped instead of stored as "".
+  const attributes = Object.fromEntries(
+    Object.entries(data.attributes ?? {}).filter(([, value]) => value.trim() !== ''),
+  );
+
+  const payload = {
+    name: data.name,
+    category_id: data.categoryId,
+    price: data.price,
+    mrp: data.mrp,
+    stock: data.stock,
+    short_description: data.shortDescription || null,
+    description: data.description || null,
+    images: data.images,
+    attributes,
+    is_halal: data.isHalal,
+    is_veg: data.isVeg,
+    is_alcohol_free: data.isAlcoholFree,
+    certification_note: data.certificationNote || null,
+    is_active: data.isActive,
+  };
+
+  if (data.id) {
+    // Editing keeps the existing slug (stable URLs are good for SEO) and keeps
+    // the current approval status; the trigger blocks any moderation change.
+    const { error } = await db
+      .from('products')
+      .update(payload)
+      .eq('id', data.id)
+      .eq('seller_id', seller.id);
+
+    if (error) return { ok: false, error: error.message };
+
+    revalidatePath('/seller/dashboard/products');
+    revalidatePath(`/seller/dashboard/products/${data.id}/edit`);
+    return { ok: true, data: { id: data.id } };
+  }
+
+  const slug = await uniqueSlug(privilegedClient(), db, 'products', 'slug', data.name);
+
+  const { data: inserted, error } = await db
+    .from('products')
+    .insert({ ...payload, slug, seller_id: seller.id })
+    .select('id')
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      return { ok: false, error: 'A product with that name already exists. Try a different name.' };
+    }
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath('/seller/dashboard/products');
+  revalidatePath('/seller/dashboard');
+  return { ok: true, data: { id: (inserted as { id: string }).id } };
+}
+
+export async function toggleProductActive(
+  productId: string,
+  isActive: boolean,
+): Promise<ActionResult<null>> {
+  if (!isSupabaseConfigured) return NOT_CONNECTED;
+
+  const seller = await getCurrentSeller();
+  if (!seller) return { ok: false, error: 'No store found for this account.' };
+
+  const db = await createSupabaseServerClient();
+  const { error } = await db
+    .from('products')
+    .update({ is_active: isActive })
+    .eq('id', productId)
+    .eq('seller_id', seller.id);
+
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath('/seller/dashboard/products');
+  return { ok: true, data: null };
+}
+
+export async function deleteProduct(productId: string): Promise<ActionResult<null>> {
+  if (!isSupabaseConfigured) return NOT_CONNECTED;
+
+  const seller = await getCurrentSeller();
+  if (!seller) return { ok: false, error: 'No store found for this account.' };
+
+  const db = await createSupabaseServerClient();
+  const { error } = await db
+    .from('products')
+    .delete()
+    .eq('id', productId)
+    .eq('seller_id', seller.id);
+
+  if (error) {
+    // FK from order_items is RESTRICT: products already sold cannot be removed.
+    if (error.code === '23503') {
+      return {
+        ok: false,
+        error: 'This product has orders against it. Switch it to inactive instead of deleting.',
+      };
+    }
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath('/seller/dashboard/products');
+  return { ok: true, data: null };
+}
