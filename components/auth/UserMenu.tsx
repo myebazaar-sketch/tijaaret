@@ -13,8 +13,11 @@ import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseBrowserClient } from '@/lib/supabaseClient';
 
+type Role = 'admin' | 'seller' | 'buyer' | null;
+
 export function UserMenu() {
   const [user, setUser] = useState<User | null>(null);
+  const [role, setRole] = useState<Role>(null);
   const [ready, setReady] = useState(!isSupabaseConfigured);
 
   useEffect(() => {
@@ -22,16 +25,37 @@ export function UserMenu() {
 
     const supabase = getSupabaseBrowserClient();
 
-    supabase.auth.getUser().then(({ data }) => {
-      setUser(data.user);
-      setReady(true);
-    });
+    /** The role drives the extra shortcuts (admin console / seller dashboard). */
+    const loadRole = async (nextUser: User | null) => {
+      if (!nextUser) {
+        setRole(null);
+        return;
+      }
+
+      const { data } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', nextUser.id)
+        .maybeSingle();
+
+      setRole(((data as { role?: Role } | null)?.role ?? null) as Role);
+    };
+
+    supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        setUser(data.user);
+        setReady(true);
+        return loadRole(data.user);
+      })
+      .catch(() => setReady(true));
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
       setReady(true);
+      void loadRole(session?.user ?? null);
     });
 
     return () => subscription.unsubscribe();
@@ -51,12 +75,24 @@ export function UserMenu() {
   }
 
   return (
-    <Link
-      href="/account"
-      className="btn-secondary !py-2 !text-xs sm:!text-sm"
-      title={user.email ?? user.phone ?? 'Account'}
-    >
-      Account
-    </Link>
+    <div className="flex items-center gap-2">
+      {role === 'admin' && (
+        <Link href="/admin" className="btn-secondary !py-2 !text-xs sm:!text-sm">
+          Admin
+        </Link>
+      )}
+      {role === 'seller' && (
+        <Link href="/seller/dashboard" className="btn-secondary !py-2 !text-xs sm:!text-sm">
+          Dashboard
+        </Link>
+      )}
+      <Link
+        href="/account"
+        className="btn-secondary !py-2 !text-xs sm:!text-sm"
+        title={user.email ?? user.phone ?? 'Account'}
+      >
+        Account
+      </Link>
+    </div>
   );
 }
