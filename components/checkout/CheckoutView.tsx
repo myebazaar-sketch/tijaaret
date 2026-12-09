@@ -1,0 +1,332 @@
+'use client';
+
+/**
+ * /checkout client view.
+ *
+ * Reads the cart from the SAME CartContext used by the header badge and /cart —
+ * never a fresh local state. Empty cart => redirect back to /cart.
+ */
+
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { DELIVERY_FEE, useCart } from '@/context/CartContext';
+import { placeOrder } from '@/lib/actions/orders';
+import { formatPrice } from '@/lib/utils';
+
+interface CheckoutViewProps {
+  signedIn: boolean;
+  defaultName: string;
+  defaultPhone: string;
+}
+
+interface AddressForm {
+  full_name: string;
+  phone: string;
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  pincode: string;
+}
+
+export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutViewProps) {
+  const router = useRouter();
+  const { items, ready, subtotal, deliveryFee, grandTotal, clearCart } = useCart();
+
+  const [form, setForm] = useState<AddressForm>({
+    full_name: defaultName,
+    phone: defaultPhone,
+    line1: '',
+    line2: '',
+    city: '',
+    state: '',
+    pincode: '',
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [placed, setPlaced] = useState(false);
+
+  /* Empty cart (including a direct visit to /checkout) => back to the cart.
+     Skipped once the order is placed, so it cannot race `/orders`. */
+  useEffect(() => {
+    if (!placed && ready && items.length === 0) router.replace('/cart');
+  }, [placed, ready, items.length, router]);
+
+  const onChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = event.target;
+    setForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (submitting || items.length === 0) return;
+
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      const result = await placeOrder({
+        items: items.map((item) => ({ product_id: item.product_id, qty: item.qty })),
+        address: form,
+        paymentMethod: 'cod',
+      });
+
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+
+      // Order is in the database — empty the cart, then leave the page.
+      setPlaced(true);
+      clearCart();
+      router.replace('/orders');
+    } catch {
+      setError('Something went wrong while placing your order. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!ready) {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <div className="h-8 w-40 animate-pulse rounded bg-stone-100" aria-hidden />
+        <div className="mt-6 h-64 animate-pulse rounded-xl bg-stone-100" aria-hidden />
+        <p className="sr-only">Loading checkout…</p>
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <p className="py-16 text-center text-sm text-ink-mute">
+        {placed
+          ? 'Order placed — opening your orders…'
+          : 'Your cart is empty — taking you back to the cart…'}
+      </p>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <h1 className="text-2xl font-bold tracking-tight text-ink">Checkout</h1>
+      <p className="mt-1 text-sm text-ink-mute">
+        Review your items, confirm the delivery address and place the order.
+      </p>
+
+      {/* ---------------------------- Summary ---------------------------- */}
+      <section className="card mt-6 overflow-hidden">
+        <h2 className="border-b border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold uppercase tracking-wide text-ink-mute">
+          Order summary
+        </h2>
+        <ul className="divide-y divide-stone-200">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-start justify-between gap-4 px-4 py-3">
+              <div className="min-w-0">
+                <p className="line-clamp-2 text-sm font-medium text-ink">{item.name}</p>
+                <p className="mt-0.5 text-xs text-ink-mute">
+                  Sold by {item.store_name} · Qty {item.qty} × {formatPrice(item.price)}
+                </p>
+              </div>
+              <p className="shrink-0 text-sm font-semibold text-ink">
+                {formatPrice(item.price * item.qty)}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <dl className="space-y-2 border-t border-stone-200 px-4 py-3 text-sm">
+          <div className="flex justify-between">
+            <dt className="text-ink-soft">Subtotal</dt>
+            <dd className="font-medium text-ink">{formatPrice(subtotal)}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="text-ink-soft">Delivery</dt>
+            <dd className="font-medium text-ink">
+              {deliveryFee === 0 ? (
+                <span className="text-brand-700">FREE</span>
+              ) : (
+                formatPrice(DELIVERY_FEE)
+              )}
+            </dd>
+          </div>
+          <div className="flex justify-between border-t border-stone-200 pt-2 text-base">
+            <dt className="font-semibold text-ink">Total payable</dt>
+            <dd className="font-bold text-ink">{formatPrice(grandTotal)}</dd>
+          </div>
+        </dl>
+      </section>
+
+      {/* -------------------------- Sign-in gate ------------------------- */}
+      {!signedIn ? (
+        <section className="card mt-6 p-5">
+          <h2 className="text-base font-bold text-ink">Sign in to place your order</h2>
+          <p className="mt-1 text-sm text-ink-mute">
+            Orders are linked to your account so you can track delivery and leave reviews. Your cart
+            will be waiting for you.
+          </p>
+          <Link href="/login?next=/checkout" className="btn-primary mt-4">
+            Sign in to continue
+          </Link>
+        </section>
+      ) : (
+        <form onSubmit={onSubmit} className="mt-6">
+          <section className="card p-5">
+            <h2 className="text-base font-bold text-ink">Delivery address</h2>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label htmlFor="full_name" className="label">
+                  Full name
+                </label>
+                <input
+                  id="full_name"
+                  name="full_name"
+                  value={form.full_name}
+                  onChange={onChange}
+                  className="input"
+                  autoComplete="name"
+                  maxLength={80}
+                  required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="phone" className="label">
+                  Mobile number
+                </label>
+                <input
+                  id="phone"
+                  name="phone"
+                  value={form.phone}
+                  onChange={onChange}
+                  className="input"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  pattern="[6-9][0-9]{9}"
+                  maxLength={10}
+                  placeholder="10-digit mobile"
+                  required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="pincode" className="label">
+                  PIN code
+                </label>
+                <input
+                  id="pincode"
+                  name="pincode"
+                  value={form.pincode}
+                  onChange={onChange}
+                  className="input"
+                  inputMode="numeric"
+                  autoComplete="postal-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  placeholder="6-digit PIN"
+                  required
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="line1" className="label">
+                  Address (house / street)
+                </label>
+                <input
+                  id="line1"
+                  name="line1"
+                  value={form.line1}
+                  onChange={onChange}
+                  className="input"
+                  autoComplete="address-line1"
+                  maxLength={200}
+                  required
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="line2" className="label">
+                  Landmark / apartment (optional)
+                </label>
+                <input
+                  id="line2"
+                  name="line2"
+                  value={form.line2}
+                  onChange={onChange}
+                  className="input"
+                  autoComplete="address-line2"
+                  maxLength={200}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="city" className="label">
+                  City
+                </label>
+                <input
+                  id="city"
+                  name="city"
+                  value={form.city}
+                  onChange={onChange}
+                  className="input"
+                  autoComplete="address-level2"
+                  maxLength={80}
+                  required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="state" className="label">
+                  State
+                </label>
+                <input
+                  id="state"
+                  name="state"
+                  value={form.state}
+                  onChange={onChange}
+                  className="input"
+                  autoComplete="address-level1"
+                  maxLength={80}
+                  required
+                />
+              </div>
+            </div>
+          </section>
+
+          <section className="card mt-4 p-5">
+            <h2 className="text-base font-bold text-ink">Payment</h2>
+            <label className="mt-3 flex items-start gap-3 rounded-lg border border-brand-200 bg-brand-50 p-3">
+              <input type="radio" name="payment" value="cod" defaultChecked className="mt-1" />
+              <span>
+                <span className="block text-sm font-semibold text-ink">Cash on Delivery</span>
+                <span className="block text-xs text-ink-mute">
+                  Pay the courier when your order arrives.
+                </span>
+              </span>
+            </label>
+            <p className="mt-3 text-xs text-ink-mute">
+              Online payments (UPI / card) will be enabled soon. Your order is recorded as
+              &ldquo;pending&rdquo; until the seller confirms it.
+            </p>
+          </section>
+
+          {error && (
+            <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={submitting} className="btn-primary h-11 sm:px-10">
+              {submitting ? 'Placing order…' : `Place order · ${formatPrice(grandTotal)}`}
+            </button>
+            <Link href="/cart" className="text-sm font-medium text-brand-700 hover:underline">
+              Back to cart
+            </Link>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

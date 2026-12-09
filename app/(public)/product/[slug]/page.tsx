@@ -16,7 +16,7 @@ import { discountPercent, formatPrice } from '@/lib/utils';
 import { ProductCard } from '@/components/product/ProductCard';
 import { ProductGallery } from '@/components/product/ProductGallery';
 import { ProductBadges } from '@/components/product/ProductBadges';
-import { AddToCartPanel } from '@/components/product/AddToCartPanel';
+import { AddToCartButtons } from '@/components/AddToCartButtons';
 import { StarRating } from '@/components/common/StarRating';
 import { ReviewsSection } from '@/components/reviews/ReviewsSection';
 import { BreadcrumbJsonLd, ProductJsonLd } from '@/components/JsonLd';
@@ -193,7 +193,20 @@ export default async function ProductPage({ params }: PageProps) {
               )}
             </p>
 
-            <AddToCartPanel stock={product.stock} />
+            <AddToCartButtons
+              stock={product.stock}
+              product={{
+                id: product.id,
+                name: product.name,
+                slug: product.slug,
+                price: Number(product.price),
+                mrp: product.mrp === null ? null : Number(product.mrp),
+                images: product.images,
+                seller_id: product.seller_id,
+                store_name: product.seller?.store_name ?? env.siteName,
+                stock: product.stock,
+              }}
+            />
 
             {product.short_description && (
               <p className="mt-6 border-t border-stone-200 pt-6 text-sm leading-relaxed text-ink-soft">

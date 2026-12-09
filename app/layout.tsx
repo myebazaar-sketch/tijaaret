@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { env, getSiteUrl } from '@/lib/env';
+import { CartProvider } from '@/context/CartContext';
 import { OrganizationJsonLd } from '@/components/JsonLd';
 import './globals.css';
 
@@ -98,7 +99,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en-IN" suppressHydrationWarning>
       <body>
-        {children}
+        {/* Cart state is client-side (localStorage) and shared by the header
+            badge, /cart and /checkout — so the provider wraps the whole app. */}
+        <CartProvider>{children}</CartProvider>
         {/* Organization + WebSite JSON-LD, emitted once for the whole site. */}
         <OrganizationJsonLd />
       </body>

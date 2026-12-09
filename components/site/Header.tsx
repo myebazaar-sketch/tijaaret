@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { env } from '@/lib/env';
 import { UserMenu } from '@/components/auth/UserMenu';
+import { CartLink } from '@/components/cart/CartLink';
 
 /** Static site header — safe to render on cached pages. */
 export function Header() {
@@ -35,6 +36,7 @@ export function Header() {
           <Link href="/search" className="btn-secondary !py-2 !text-xs sm:!text-sm">
             Search
           </Link>
+          <CartLink />
           <UserMenu />
         </div>
       </div>
