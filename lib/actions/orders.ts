@@ -90,6 +90,7 @@ interface ProductRow {
   local_phone: string | null;
   local_delivery_type: LocalDeliveryType | null;
   local_delivery_charge: number | string | null;
+  shipping_charge: number | string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -134,7 +135,7 @@ export async function placeOrder(
   const { data, error: productsError } = await db
     .from('products')
     .select(
-      'id, name, price, stock, seller_id, is_approved, is_active, selling_type, local_city, local_address, local_phone, local_delivery_type, local_delivery_charge',
+      'id, name, price, stock, seller_id, is_approved, is_active, selling_type, local_city, local_address, local_phone, local_delivery_type, local_delivery_charge, shipping_charge',
     )
     .in('id', [...wanted.keys()]);
 
@@ -249,7 +250,7 @@ export async function placeOrder(
       }
     }
 
-    const deliveryCharge = deliveryChargeFor(method, options, group.subtotal);
+    const deliveryCharge = deliveryChargeFor(method, options);
     const total = Math.round((group.subtotal + deliveryCharge) * 100) / 100;
 
     // The pickup point is snapshotted: editing the listing later must not

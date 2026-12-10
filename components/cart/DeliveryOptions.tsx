@@ -9,8 +9,6 @@
  */
 
 import {
-  DELIVERY_FEE,
-  FREE_DELIVERY_THRESHOLD,
   hasDeliveryOption,
   type DeliveryMethod,
   type GroupDeliveryOptions,
@@ -19,8 +17,6 @@ import { formatPrice } from '@/lib/utils';
 
 interface DeliveryOptionsProps {
   options: GroupDeliveryOptions;
-  /** Seller-group subtotal; standard delivery is free above ₹999. */
-  subtotal: number;
   method: DeliveryMethod;
   onChange: (method: DeliveryMethod) => void;
   /** Unique per seller so two radio groups never share a name. */
@@ -82,14 +78,12 @@ function OptionRow({
 
 export function DeliveryOptions({
   options,
-  subtotal,
   method,
   onChange,
   idPrefix,
   className = '',
 }: DeliveryOptionsProps) {
   const city = options.city ?? 'your city';
-  const standardCharge = subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
 
   // Only reachable if the data itself is inconsistent — never show a price the
   // server would refuse.
@@ -140,9 +134,9 @@ export function DeliveryOptions({
             checked={method === 'standard'}
             onSelect={() => onChange('standard')}
             title="Standard Delivery"
-            price={standardCharge === 0 ? 'FREE' : formatPrice(DELIVERY_FEE)}
-            free={standardCharge === 0}
-            note={`Free above ${formatPrice(FREE_DELIVERY_THRESHOLD)} · Delivery in 3-5 days`}
+            price={options.shipping > 0 ? formatPrice(options.shipping) : 'FREE'}
+            free={options.shipping <= 0}
+            note="Shipping by the store · Delivery in 3-5 days"
           />
         )}
       </div>

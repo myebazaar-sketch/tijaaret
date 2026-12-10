@@ -31,7 +31,7 @@ export type LocalRadius = '5km' | '10km' | '25km' | 'city_only';
  * How one store's parcel reaches the buyer.
  * `pickup` — buyer collects from the shop (₹0);
  * `local_delivery` — the seller delivers inside their city (seller's charge);
- * `standard` — courier shipping (₹49, free above ₹999).
+ * `standard` — courier shipping at the seller's per-product shipping charge.
  */
 export type DeliveryMethod = 'pickup' | 'local_delivery' | 'standard';
 
@@ -127,6 +127,8 @@ export interface Product {
   local_radius: LocalRadius | null;
   /** Seller's own charge for local delivery, in rupees. 0 = FREE. */
   local_delivery_charge: number;
+  /** Seller's shipping charge for an All India order, in rupees. 0 = FREE. */
+  shipping_charge: number;
   /**
    * Seller consent to reveal the pickup point to signed-out shoppers (still
    * delivered by a Server Action, never in page HTML). Default false = city
@@ -271,6 +273,8 @@ export interface ProductInput {
   localRadius: LocalRadius | null;
   /** Rupees charged to the buyer for seller delivery. 0 = FREE. */
   localDeliveryCharge: number;
+  /** Rupees charged to ship this product. 0 = free shipping. */
+  shippingCharge: number;
   showAddressPublicly: boolean;
 }
 

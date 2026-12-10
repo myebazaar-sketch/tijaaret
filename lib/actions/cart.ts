@@ -36,6 +36,8 @@ export interface CartFact {
   local_delivery_type: LocalDeliveryType | null;
   /** Rupees the seller charges for local delivery. 0 = FREE. */
   local_delivery_charge: number;
+  /** Rupees the seller charges to ship this product. 0 = FREE. */
+  shipping_charge: number;
   /** False when the listing was paused, unapproved, deleted or sold out. */
   available: boolean;
 }
@@ -56,6 +58,7 @@ interface ProductRow {
   local_city: string | null;
   local_delivery_type: LocalDeliveryType | null;
   local_delivery_charge: number | string | null;
+  shipping_charge: number | string | null;
   /** PostgREST returns a to-one join as an object (or a 1-item array). */
   seller: { store_name: string } | { store_name: string }[] | null;
 }
@@ -86,7 +89,7 @@ export async function getCartFacts(ids: string[]): Promise<ActionResult<CartFact
     .select(
       `id, name, price, mrp, stock, images, seller_id, is_approved, is_active,
        selling_type, local_city, local_delivery_type, local_delivery_charge,
-       seller:sellers!products_seller_id_fkey ( store_name )`,
+       shipping_charge, seller:sellers!products_seller_id_fkey ( store_name )`,
     )
     .in('id', parsed.data);
 
@@ -108,6 +111,7 @@ export async function getCartFacts(ids: string[]): Promise<ActionResult<CartFact
     local_city: row.local_city,
     local_delivery_type: row.local_delivery_type,
     local_delivery_charge: toMoney(row.local_delivery_charge),
+    shipping_charge: toMoney(row.shipping_charge),
     available: row.is_approved && row.is_active && row.stock > 0,
   }));
 

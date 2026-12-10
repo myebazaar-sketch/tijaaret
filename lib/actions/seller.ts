@@ -304,6 +304,13 @@ const productSchema = z.object({
     .max(10000, 'Local delivery charge looks too high.')
     .optional()
     .default(0),
+  /** Rupees charged to ship this product; 0 means free shipping. */
+  shippingCharge: z.coerce
+    .number()
+    .min(0, 'Shipping charge cannot be negative.')
+    .max(10000, 'Shipping charge looks too high.')
+    .optional()
+    .default(0),
   showAddressPublicly: z.boolean().optional().default(false),
   id: z.string().uuid().optional(),
 }).superRefine((data, ctx) => {
@@ -374,6 +381,8 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     is_alcohol_free: data.isAlcoholFree,
     certification_note: data.certificationNote || null,
     is_active: data.isActive,
+    // Applies to every listing: All India orders pay this seller's shipping.
+    shipping_charge: data.shippingCharge,
     // All India listings never carry local data — the form may have left stale
     // values behind when the seller switched the radio back.
     ...(data.sellingType === 'all_india'

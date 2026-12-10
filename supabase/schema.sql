@@ -161,6 +161,11 @@ create table if not exists public.products (
   local_delivery_charge numeric(10,2) not null default 0
                         constraint products_local_delivery_charge_check
                         check (local_delivery_charge >= 0),
+  -- Seller's shipping charge for an All India order. 0 = free shipping.
+  -- Charged once per product in a store's part of the cart.
+  shipping_charge     numeric(10,2) not null default 0
+                      constraint products_shipping_charge_check
+                      check (shipping_charge >= 0),
   show_address_publicly boolean not null default false,
   approval_status     text not null default 'pending'
                       constraint products_approval_status_check
@@ -922,7 +927,7 @@ grant select (
   approval_status, rejection_note, is_approved, is_active,
   created_at, updated_at,
   selling_type, local_city, local_delivery_type, local_radius,
-  local_delivery_charge, show_address_publicly
+  local_delivery_charge, shipping_charge, show_address_publicly
 ) on table public.products to anon;
 
 -- Same treatment for the store's default pickup address.

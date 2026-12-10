@@ -17,12 +17,6 @@ export const CART_STORAGE_KEY = 'tijaaret_cart';
 /** Per-store delivery choices: `{ [seller_id]: 'pickup' | 'local_delivery' | 'standard' }`. */
 export const DELIVERY_METHOD_STORAGE_KEY = 'tijaaret_cart_delivery';
 
-/** Delivery is free from this cart subtotal (inclusive). */
-export const FREE_DELIVERY_THRESHOLD = 999;
-
-/** Flat delivery charge below the free-delivery threshold. */
-export const DELIVERY_FEE = 49;
-
 /** The one and only cart item shape. */
 export interface CartItem {
   id: string;
@@ -44,6 +38,8 @@ export interface CartItem {
   local_delivery_type: LocalDeliveryType | null;
   /** Seller's charge for local delivery, in rupees. 0 = FREE. */
   local_delivery_charge: number;
+  /** Seller's shipping charge for an All India order, in rupees. 0 = FREE. */
+  shipping_charge: number;
 }
 
 /** What a product page hands to `addToCart()`. */
@@ -61,12 +57,7 @@ export interface CartProductInput {
   localCity?: string | null;
   localDeliveryType?: LocalDeliveryType | null;
   localDeliveryCharge?: number | string | null;
-}
-
-/** ₹0 for an empty cart, free above ₹999, otherwise ₹49. */
-export function deliveryFeeFor(subtotal: number): number {
-  if (subtotal <= 0) return 0;
-  return subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+  shippingCharge?: number | string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -75,10 +66,13 @@ export function deliveryFeeFor(subtotal: number): number {
 
 /** The minimum a row must tell us about how it can be delivered. */
 export interface DeliverySource {
+  id?: string;
+  product_id?: string;
   selling_type: SellingType;
   local_city: string | null;
   local_delivery_type: LocalDeliveryType | null;
   local_delivery_charge: number | string | null;
+  shipping_charge: number | string | null;
 }
 
 /** Which delivery methods one seller's items allow. */
@@ -90,6 +84,8 @@ export interface GroupDeliveryOptions {
   city: string | null;
   /** Rupees the seller charges for local delivery (0 = free). */
   charge: number;
+  /** Rupees the sellers charge to ship this group (0 = free). */
+  shipping: number;
 }
 
 function round2(value: number): number {
@@ -141,12 +137,25 @@ export function deliveryOptionsFor(items: DeliverySource[]): GroupDeliveryOption
     0,
   );
 
+  // Shipping is the SELLER's price, set per listing: the group pays the sum of
+  // each product's own charge (once per product, not per unit).
+  const seen = new Set<string>();
+  let shipping = 0;
+  for (const item of items) {
+    // One charge per product, however many units of it are in the cart.
+    const key = item.product_id ?? item.id ?? `row-${seen.size}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    shipping += Math.max(0, Number(item.shipping_charge) || 0);
+  }
+
   return {
     pickup: anyPickup,
     localDelivery: anyDelivery,
     standard: items.some((item) => item.selling_type !== 'local_only'),
     city,
     charge: round2(charge),
+    shipping: round2(shipping),
   };
 }
 
@@ -184,15 +193,14 @@ export function resolveDeliveryMethod(
   return defaultDeliveryMethod(options);
 }
 
-/** ₹0 for pickup, the seller's charge for local delivery, ₹49 for standard. */
+/** ₹0 for pickup, the seller's charge for local delivery, seller shipping otherwise. */
 export function deliveryChargeFor(
   method: DeliveryMethod,
   options: GroupDeliveryOptions,
-  subtotal: number,
 ): number {
   if (method === 'pickup') return 0;
   if (method === 'local_delivery') return round2(Math.max(0, options.charge));
-  return deliveryFeeFor(subtotal);
+  return round2(Math.max(0, options.shipping));
 }
 
 /** One seller's slice of the cart, priced with its chosen delivery method. */
@@ -232,7 +240,14 @@ export function summariseCart(
       storeName: item.store_name || 'Store',
       items: [item],
       subtotal: round2(item.price * item.qty),
-      options: { pickup: false, localDelivery: false, standard: true, city: null, charge: 0 },
+      options: {
+        pickup: false,
+        localDelivery: false,
+        standard: true,
+        city: null,
+        charge: 0,
+        shipping: 0,
+      },
       method: 'standard',
       deliveryCharge: 0,
       total: 0,
@@ -245,7 +260,7 @@ export function summariseCart(
     const method = resolveDeliveryMethod(methods[group.sellerId], options);
     const deliverable = hasDeliveryOption(options);
     const deliveryCharge = deliverable
-      ? deliveryChargeFor(method, options, group.subtotal)
+      ? deliveryChargeFor(method, options)
       : 0;
 
     group.options = options;

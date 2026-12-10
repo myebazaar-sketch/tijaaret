@@ -99,6 +99,12 @@ export function ProductForm({
   const [localDeliveryCharge, setLocalDeliveryCharge] = useState(
     product ? String(Number(product.local_delivery_charge ?? 0)) : '0',
   );
+
+  // ----------------------------- Shipping ----------------------------------
+  // Charged once per product on an All India order. 0 = free shipping.
+  const [shippingCharge, setShippingCharge] = useState(
+    product ? String(Number(product.shipping_charge ?? 0)) : '0',
+  );
   // "Show only my city publicly" is the privacy-first default, so it maps to
   // show_address_publicly = false.
   const [hideAddressUntilOrder, setHideAddressUntilOrder] = useState(
@@ -193,6 +199,7 @@ export function ProductForm({
           localDeliveryType: localEnabled ? localDeliveryType || null : null,
           localRadius: localEnabled ? localRadius || null : null,
           localDeliveryCharge: localEnabled ? Number(localDeliveryCharge) || 0 : 0,
+          shippingCharge: Number(shippingCharge) || 0,
           showAddressPublicly: localEnabled ? !hideAddressUntilOrder : false,
         });
 
@@ -773,6 +780,31 @@ export function ProductForm({
               {Number(price) > 0 && (
                 <span className="ml-2 text-xs text-ink-mute">{formatPrice(Number(price))}</span>
               )}
+            </div>
+
+            <div>
+              <label htmlFor="shippingCharge" className="label">
+                Shipping charge (₹)
+              </label>
+              <input
+                id="shippingCharge"
+                type="number"
+                min={0}
+                step="1"
+                inputMode="numeric"
+                value={shippingCharge}
+                onChange={(event) => setShippingCharge(event.target.value)}
+                className="input"
+                placeholder="0"
+              />
+              <p className="mt-1 text-xs text-ink-mute">
+                {Number(shippingCharge) > 0
+                  ? `Buyers pay ${formatPrice(
+                      Number(shippingCharge),
+                    )} to ship this product. Charged once per product, not per unit.`
+                  : 'Free shipping on this product. Local pickup is always free.'}
+              </p>
+              {err('shippingCharge')}
             </div>
 
             <div>

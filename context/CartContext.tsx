@@ -25,10 +25,7 @@ import {
 } from 'react';
 import {
   CART_STORAGE_KEY,
-  DELIVERY_FEE,
   DELIVERY_METHOD_STORAGE_KEY,
-  FREE_DELIVERY_THRESHOLD,
-  deliveryFeeFor,
   summariseCart,
   type CartGroup,
   type CartItem,
@@ -42,14 +39,7 @@ import { getCartFacts, type CartFact } from '@/lib/actions/cart';
 /* -------------------------------------------------------------------------- */
 
 // Re-exported so every consumer can `import { … } from '@/context/CartContext'`.
-export {
-  CART_STORAGE_KEY,
-  DELIVERY_FEE,
-  DELIVERY_METHOD_STORAGE_KEY,
-  FREE_DELIVERY_THRESHOLD,
-  deliveryFeeFor,
-  summariseCart,
-};
+export { CART_STORAGE_KEY, DELIVERY_METHOD_STORAGE_KEY, summariseCart };
 export type { CartGroup, CartItem, CartProductInput, DeliveryMethod };
 /** What `syncCart()` changed, so the page can tell the buyer. */
 export interface CartSyncResult {
@@ -150,6 +140,10 @@ function parseStoredCart(raw: string | null): CartItem[] {
           local_delivery_charge: Number.isFinite(Number(row.local_delivery_charge))
             ? Math.max(0, Number(row.local_delivery_charge))
             : 0,
+          // Carts written before sellers priced shipping default to free.
+          shipping_charge: Number.isFinite(Number(row.shipping_charge))
+            ? Math.max(0, Number(row.shipping_charge))
+            : 0,
         },
       ];
     });
@@ -195,6 +189,7 @@ function cartFactsChanged(a: CartItem, b: CartItem): boolean {
     a.local_city !== b.local_city ||
     a.local_delivery_type !== b.local_delivery_type ||
     a.local_delivery_charge !== b.local_delivery_charge ||
+    a.shipping_charge !== b.shipping_charge ||
     (a.images[0] ?? a.image) !== (b.images[0] ?? b.image)
   );
 }
@@ -218,6 +213,7 @@ function patchWithFact(item: CartItem, fact: CartFact): CartItem {
     local_city: fact.local_city,
     local_delivery_type: fact.local_delivery_type,
     local_delivery_charge: fact.local_delivery_charge,
+    shipping_charge: fact.shipping_charge,
     // Stock may have dropped below what is in the cart.
     qty: Math.min(item.qty, Math.max(1, fact.stock)),
   };
@@ -248,14 +244,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
    */
   const itemsRef = useRef<CartItem[]>([]);
   itemsRef.current = items;
-
-  const persistItems = useCallback((next: CartItem[]) => {
-    try {
-      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Quota or private-mode failures must never break the UI.
-    }
-  }, []);
 
   /**
    * Re-checks cart rows against the database and merges the answer in.
@@ -298,24 +286,25 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
 
       if (updated > 0 || removed > 0) {
-        // Merge against the newest state: anything added while the request was
-        // in flight is not in `requested` and is simply left alone.
-        const merged = itemsRef.current.flatMap((item): CartItem[] => {
-          const id = item.product_id || item.id;
-          if (!requested.has(id)) return [item];
+        // Merge inside a functional update, against the NEWEST state.
+        //
+        // This is what makes "Remove" stick: a refresh that was already in
+        // flight when the buyer removed a row can no longer write that row
+        // back, because `prev` no longer contains it.
+        setItems((prev) =>
+          prev.flatMap((item): CartItem[] => {
+            const id = item.product_id || item.id;
 
-          const fact = facts.get(id);
-          // Gone, paused, unapproved or sold out — must not reach checkout.
-          if (!fact || !fact.available) return [];
+            // Added while the request was in flight → not part of the answer.
+            if (!requested.has(id)) return [item];
 
-          return [patchWithFact(item, fact)];
-        });
+            const fact = facts.get(id);
+            // Gone, paused, unapproved or sold out — must not reach checkout.
+            if (!fact || !fact.available) return [];
 
-        itemsRef.current = merged;
-        setItems(merged);
-        // Persist immediately: a reload one second later must not resurrect the
-        // stale snapshot we just replaced.
-        persistItems(merged);
+            return [patchWithFact(item, fact)];
+          }),
+        );
       }
 
       const summary = { updated, removed };
@@ -323,7 +312,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       setSyncing(false);
       return summary;
     },
-    [persistItems],
+    [],
   );
 
   const syncCart = useCallback(
@@ -411,6 +400,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         local_city: product.localCity?.trim() ? product.localCity.trim() : null,
         local_delivery_type: product.localDeliveryType ?? null,
         local_delivery_charge: Math.max(0, Number(product.localDeliveryCharge) || 0),
+        shipping_charge: Math.max(0, Number(product.shippingCharge) || 0),
       };
 
       return [...current, next];

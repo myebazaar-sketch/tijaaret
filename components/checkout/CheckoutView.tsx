@@ -168,7 +168,6 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
             <div className="border-t border-stone-200 bg-stone-50/60 px-4 py-3">
               <DeliveryOptions
                 options={group.options}
-                subtotal={group.subtotal}
                 method={group.method}
                 onChange={(method) => setDeliveryMethod(group.sellerId, method)}
                 idPrefix={`checkout-delivery-${group.sellerId}`}

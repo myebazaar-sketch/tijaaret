@@ -11,11 +11,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  FREE_DELIVERY_THRESHOLD,
-  useCart,
-  type DeliveryMethod,
-} from '@/context/CartContext';
+import { useCart, type DeliveryMethod } from '@/context/CartContext';
 import { DeliveryOptions } from '@/components/cart/DeliveryOptions';
 import { formatPrice, primaryImage } from '@/lib/utils';
 
@@ -56,12 +52,6 @@ export function CartView() {
   const undeliverable = groups.filter((group) => !group.deliverable);
 
   const singleGroup = groups.length === 1 ? groups[0] : null;
-  const standardGap = groups
-    .filter((group) => group.method === 'standard' && group.deliveryCharge > 0)
-    .reduce<number | null>((smallest, group) => {
-      const gap = FREE_DELIVERY_THRESHOLD - group.subtotal;
-      return smallest === null || gap < smallest ? gap : smallest;
-    }, null);
 
   /* ------------------------------ Loading ------------------------------- */
   // Hold the skeleton until the rows have been re-checked, so a seller's new
@@ -242,7 +232,6 @@ export function CartView() {
                 {group.deliverable ? (
                   <DeliveryOptions
                     options={group.options}
-                    subtotal={group.subtotal}
                     method={group.method}
                     onChange={(method) => setDeliveryMethod(group.sellerId, method)}
                     idPrefix={`cart-delivery-${group.sellerId}`}
@@ -306,16 +295,10 @@ export function CartView() {
             </div>
           </dl>
 
-          {standardGap !== null && standardGap > 0 && (
-            <p className="mt-3 rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800">
-              Add {formatPrice(standardGap)} more for free standard delivery.
-            </p>
-          )}
-
           <p className="mt-3 text-xs text-ink-mute">
             {deliveryFee === 0
               ? 'No delivery charge on this order.'
-              : `${formatPrice(deliveryFee)} total delivery across ${groups.length} store${groups.length === 1 ? '' : 's'}.`}
+              : `${formatPrice(deliveryFee)} total delivery across ${groups.length} store${groups.length === 1 ? '' : 's'}. Shipping is set by each store.`}
           </p>
 
           <button
