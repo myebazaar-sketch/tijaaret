@@ -1,7 +1,8 @@
 import type { MetadataRoute } from 'next';
 import { absoluteUrl } from '@/lib/seo';
+import { citySlug } from '@/lib/local';
 import { getCategorySlugs } from '@/lib/queries/categories';
-import { getProductSlugs } from '@/lib/queries/products';
+import { getLocalCities, getProductSlugs } from '@/lib/queries/products';
 import { getSellerSlugs } from '@/lib/queries/sellers';
 
 /**
@@ -16,10 +17,11 @@ import { getSellerSlugs } from '@/lib/queries/sellers';
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [products, categories, sellers] = await Promise.all([
+  const [products, categories, sellers, cities] = await Promise.all([
     getProductSlugs(),
     getCategorySlugs(),
     getSellerSlugs(),
+    getLocalCities(),
   ]);
 
   const now = new Date();
@@ -48,6 +50,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
+  // Local SEO: one landing page per city with live local listings.
+  const cityRoutes: MetadataRoute.Sitemap = cities.map((city) => ({
+    url: absoluteUrl(`/city/${citySlug(city)}`),
+    lastModified: now,
+    changeFrequency: 'weekly',
+    priority: 0.6,
+  }));
+
   const productRoutes: MetadataRoute.Sitemap = products.map((product) => ({
     url: absoluteUrl(`/product/${product.slug}`),
     lastModified: product.updated_at ? new Date(product.updated_at) : now,
@@ -55,5 +65,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.9,
   }));
 
-  return [...staticRoutes, ...categoryRoutes, ...sellerRoutes, ...productRoutes];
+  return [...staticRoutes, ...categoryRoutes, ...sellerRoutes, ...cityRoutes, ...productRoutes];
 }

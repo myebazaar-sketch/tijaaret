@@ -7,23 +7,33 @@
  */
 
 import { getPublicClientOrNull, type DbClient } from '@/lib/supabaseServer';
+import { cityOrFilter } from '@/lib/local';
 import type { ProductWithRelations } from '@/lib/types';
 
-/** Columns + joined store & category, reused by every product query. */
+/**
+ * Columns + joined store & category, reused by every public product query.
+ *
+ * `local_address` and `local_phone` are deliberately absent: the anon role has
+ * no SELECT privilege on them, and they must never reach public HTML. Signed-in
+ * buyers fetch them through `getLocalPickupDetails()` in `lib/actions/local.ts`.
+ */
 const PRODUCT_WITH_RELATIONS = `
   id, seller_id, category_id, name, slug, short_description, description,
   price, mrp, stock, images, attributes,
   is_halal, is_veg, is_alcohol_free, certification_note,
+  selling_type, local_city, local_delivery_type, local_radius, show_address_publicly,
   approval_status, rejection_note, is_approved, is_active, created_at, updated_at,
   seller:sellers!products_seller_id_fkey ( id, store_name, store_slug, logo, city, state ),
   category:categories!products_category_id_fkey ( id, name, slug )
 `;
 
-/** Columns for the seller's own rows (no store join needed). */
+/** Columns for the seller's own rows (owner-only, includes the private fields). */
 const PRODUCT_SELLER_COLUMNS = `
   id, seller_id, category_id, name, slug, short_description, description,
   price, mrp, stock, images, attributes,
   is_halal, is_veg, is_alcohol_free, certification_note,
+  selling_type, local_city, local_address, local_phone, local_delivery_type,
+  local_radius, show_address_publicly,
   approval_status, rejection_note, is_approved, is_active, created_at, updated_at,
   category:categories!products_category_id_fkey ( id, name, slug )
 `;
@@ -36,6 +46,8 @@ export interface ListProductsOptions {
   limit?: number;
   offset?: number;
   sort?: ProductSort;
+  /** When set, only local listings in this city (selling_type local_only/both). */
+  localCity?: string | null;
 }
 
 export interface ListProductsResult {
@@ -50,6 +62,7 @@ export async function listProducts({
   limit = 24,
   offset = 0,
   sort = 'newest',
+  localCity = null,
 }: ListProductsOptions = {}): Promise<ListProductsResult> {
   const db = getPublicClientOrNull();
   if (!db) return { items: [], total: 0 };
@@ -62,6 +75,13 @@ export async function listProducts({
 
   if (categoryId) query = query.eq('category_id', categoryId);
   if (sellerId) query = query.eq('seller_id', sellerId);
+
+  if (localCity) {
+    const filter = cityOrFilter(localCity);
+    if (filter) {
+      query = query.in('selling_type', ['local_only', 'both']).or(filter);
+    }
+  }
 
   if (sort === 'price-asc') {
     query = query.order('price', { ascending: true });
@@ -105,11 +125,20 @@ export async function getProductBySlug(slug: string): Promise<ProductWithRelatio
   return (data as unknown as ProductWithRelations | null) ?? null;
 }
 
+export interface SearchProductsOptions {
+  limit?: number;
+  /** Restrict results to local listings in this city. */
+  localCity?: string | null;
+}
+
 /**
  * Full-text-ish search. PostgREST's `or` filter is comma/placeholder based, so
  * the term is sanitised before interpolation. Backed by the pg_trgm GIN indexes.
  */
-export async function searchProducts(term: string, limit = 24): Promise<ProductWithRelations[]> {
+export async function searchProducts(
+  term: string,
+  { limit = 24, localCity = null }: SearchProductsOptions = {},
+): Promise<ProductWithRelations[]> {
   const db = getPublicClientOrNull();
   if (!db) return [];
 
@@ -120,14 +149,21 @@ export async function searchProducts(term: string, limit = 24): Promise<ProductW
     .slice(0, 80);
   if (!q) return [];
 
-  const { data, error } = await db
+  let query = db
     .from('products')
     .select(PRODUCT_WITH_RELATIONS)
     .eq('is_approved', true)
     .eq('is_active', true)
-    .or(`name.ilike.%${q}%,short_description.ilike.%${q}%,description.ilike.%${q}%`)
-    .order('created_at', { ascending: false })
-    .limit(limit);
+    .or(`name.ilike.%${q}%,short_description.ilike.%${q}%,description.ilike.%${q}%`);
+
+  if (localCity) {
+    const filter = cityOrFilter(localCity);
+    if (filter) {
+      query = query.in('selling_type', ['local_only', 'both']).or(filter);
+    }
+  }
+
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(limit);
 
   if (error) {
     console.error('[products.searchProducts]', error.message);
@@ -135,6 +171,65 @@ export async function searchProducts(term: string, limit = 24): Promise<ProductW
   }
 
   return (data ?? []) as unknown as ProductWithRelations[];
+}
+
+/**
+ * Local catalogue for /city/[city]: approved listings the seller offers in
+ * this city (either local-only or "both").
+ */
+export async function listLocalProducts(
+  city: string,
+  limit = 48,
+): Promise<ProductWithRelations[]> {
+  const db = getPublicClientOrNull();
+  if (!db || !city.trim()) return [];
+
+  const filter = cityOrFilter(city);
+  if (!filter) return [];
+
+  const { data, error } = await db
+    .from('products')
+    .select(PRODUCT_WITH_RELATIONS)
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .in('selling_type', ['local_only', 'both'])
+    .or(filter)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    console.error('[products.listLocalProducts]', error.message);
+    return [];
+  }
+
+  return (data ?? []) as unknown as ProductWithRelations[];
+}
+
+/** Distinct cities that currently have local listings (for /sitemap.xml). */
+export async function getLocalCities(limit = 500): Promise<string[]> {
+  const db = getPublicClientOrNull();
+  if (!db) return [];
+
+  const { data, error } = await db
+    .from('products')
+    .select('local_city')
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .in('selling_type', ['local_only', 'both'])
+    .not('local_city', 'is', null)
+    .limit(limit);
+
+  if (error) {
+    console.error('[products.getLocalCities]', error.message);
+    return [];
+  }
+
+  const seen = new Map<string, string>();
+  for (const row of (data ?? []) as { local_city: string | null }[]) {
+    const city = row.local_city?.trim();
+    if (city) seen.set(city.toLowerCase(), city);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }
 
 /** Same category, different product. */

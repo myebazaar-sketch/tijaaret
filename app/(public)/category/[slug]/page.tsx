@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { Suspense } from 'react';
 import { buildMetadata } from '@/lib/seo';
 import { getCategoryBySlug, getCategorySlugs } from '@/lib/queries/categories';
 import { listProducts } from '@/lib/queries/products';
 import { ProductCard } from '@/components/product/ProductCard';
+import { LocalCityFilter } from '@/components/product/LocalCityFilter';
 import { BreadcrumbJsonLd } from '@/components/JsonLd';
 import { EmptyState, PageHeader } from '@/components/ui/EmptyState';
 
@@ -13,6 +15,20 @@ export const revalidate = 600;
 interface PageProps {
   // Next.js 15: dynamic route params are async.
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ local?: string | string[]; city?: string | string[] }>;
+}
+
+function firstParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? '';
+  return value ?? '';
+}
+
+/** Reads the "Local Only" filter from the URL, sanitised for the ILIKE query. */
+function readLocalCity(
+  searchParams: { local?: string | string[]; city?: string | string[] },
+): string | null {
+  const city = firstParam(searchParams.city).replace(/[%_]/g, '').trim().slice(0, 40);
+  return firstParam(searchParams.local) === '1' && city ? city : null;
 }
 
 export async function generateStaticParams() {
@@ -43,12 +59,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   });
 }
 
-export default async function CategoryPage({ params }: PageProps) {
+export default async function CategoryPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
   const category = await getCategoryBySlug(slug);
   if (!category) notFound();
 
-  const { items, total } = await listProducts({ categoryId: category.id, limit: 48 });
+  const localCity = readLocalCity(await searchParams);
+  const { items, total } = await listProducts({
+    categoryId: category.id,
+    limit: 48,
+    localCity,
+  });
 
   return (
     <>
@@ -80,14 +101,23 @@ export default async function CategoryPage({ params }: PageProps) {
       </PageHeader>
 
       <section className="container-page py-10">
-        <p className="mb-6 text-sm text-ink-mute">
-          {total} {total === 1 ? 'product' : 'products'}
-        </p>
+        <div className="mb-6 space-y-4">
+          <Suspense fallback={<div className="h-16 rounded-xl border border-stone-200" />}>
+            <LocalCityFilter />
+          </Suspense>
+          <p className="text-sm text-ink-mute">
+            {localCity ? `${total} local ${total === 1 ? 'product' : 'products'} in ${localCity}` : `${total} ${total === 1 ? 'product' : 'products'}`}
+          </p>
+        </div>
 
         {items.length === 0 ? (
           <EmptyState
-            title="Nothing here yet"
-            description="No approved products in this category. Check back soon."
+            title={localCity ? `No local products in ${localCity} yet` : 'Nothing here yet'}
+            description={
+              localCity
+                ? 'Try another city, or clear the filter to see every approved product in this category.'
+                : 'No approved products in this category. Check back soon.'
+            }
             action={{ href: '/search', label: 'Browse everything' }}
           />
         ) : (

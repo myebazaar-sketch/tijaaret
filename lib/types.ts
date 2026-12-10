@@ -14,6 +14,19 @@ export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 /** Dietary marker shown on food listings. `na` = not applicable (hidden). */
 export type VegStatus = 'veg' | 'non_veg' | 'na';
 
+/**
+ * Where a listing can be bought.
+ * `all_india` ships anywhere; `local_only` is restricted to the seller's city;
+ * `both` ships anywhere *and* offers pickup / local delivery.
+ */
+export type SellingType = 'all_india' | 'local_only' | 'both';
+
+/** How a local buyer receives a local order. */
+export type LocalDeliveryType = 'pickup_only' | 'seller_delivery' | 'both';
+
+/** Reach of a local sale, in kilometres or the whole city. */
+export type LocalRadius = '5km' | '10km' | '25km' | 'city_only';
+
 export type OrderStatus =
   | 'pending'
   | 'confirmed'
@@ -55,6 +68,10 @@ export interface Seller {
   rejection_note: string | null;
   is_approved: boolean;
   rating: number;
+  /** Pre-fills the "where do you want to sell?" block on new listings. */
+  default_selling_type: SellingType;
+  default_city: string | null;
+  default_local_address: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -88,6 +105,24 @@ export interface Product {
   is_veg: VegStatus;
   is_alcohol_free: boolean;
   certification_note: string | null;
+  /** Where this listing can be bought (all_india by default). */
+  selling_type: SellingType;
+  local_city: string | null;
+  /**
+   * Exact pickup point. PRIVATE for logged-out visitors: the anon role has no
+   * SELECT privilege on this column. Buyers read it through a Server Action.
+   */
+  local_address: string | null;
+  /** Pickup coordination number. Private in the same way as local_address. */
+  local_phone: string | null;
+  local_delivery_type: LocalDeliveryType | null;
+  local_radius: LocalRadius | null;
+  /**
+   * Seller consent to reveal the pickup point to signed-out shoppers (still
+   * delivered by a Server Action, never in page HTML). Default false = city
+   * only in public, full address after sign-in.
+   */
+  show_address_publicly: boolean;
   approval_status: ApprovalStatus;
   rejection_note: string | null;
   /** Derived from approval_status by a database trigger. */
@@ -210,6 +245,14 @@ export interface ProductInput {
   isAlcoholFree: boolean;
   certificationNote: string;
   isActive: boolean;
+  /** Local selling control — see `SellingType`. */
+  sellingType: SellingType;
+  localCity: string;
+  localAddress: string;
+  localPhone: string;
+  localDeliveryType: LocalDeliveryType | null;
+  localRadius: LocalRadius | null;
+  showAddressPublicly: boolean;
 }
 
 /** Payload for `/seller/register` (logo/banner already uploaded to Storage). */
@@ -240,4 +283,34 @@ export interface StoreSettingsInput {
   banner: string;
   gst: string;
   fssai: string;
+  /** Defaults applied to every new listing. */
+  defaultSellingType: SellingType;
+  defaultCity: string;
+  defaultLocalAddress: string;
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Local selling — client/server contract for the product page                */
+/* -------------------------------------------------------------------------- */
+
+/** Who is looking at the product page, resolved server-side. */
+export interface LocalViewerState {
+  authenticated: boolean;
+  /** Buyer's city from their latest delivery address, when one exists. */
+  buyerCity: string | null;
+}
+
+/** The private part of a local listing, released after the login check. */
+export interface LocalPickupDetails {
+  localCity: string;
+  localAddress: string;
+  /** Already masked server-side, e.g. "98XXX X3210". */
+  localPhoneMasked: string | null;
+  deliveryLabel: string | null;
+  radiusLabel: string | null;
+}
+
+/** Result of asking for the pickup point. */
+export type LocalDetailsResult =
+  | { ok: true; data: LocalPickupDetails }
+  | { ok: false; requiresLogin: boolean; error: string };

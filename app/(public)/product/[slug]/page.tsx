@@ -16,7 +16,7 @@ import { discountPercent, formatPrice } from '@/lib/utils';
 import { ProductCard } from '@/components/product/ProductCard';
 import { ProductGallery } from '@/components/product/ProductGallery';
 import { ProductBadges } from '@/components/product/ProductBadges';
-import { AddToCartButtons } from '@/components/AddToCartButtons';
+import { ProductPurchaseActions } from '@/components/product/ProductPurchaseActions';
 import { StarRating } from '@/components/common/StarRating';
 import { ReviewsSection } from '@/components/reviews/ReviewsSection';
 import { BreadcrumbJsonLd, ProductJsonLd } from '@/components/JsonLd';
@@ -193,8 +193,10 @@ export default async function ProductPage({ params }: PageProps) {
               )}
             </p>
 
-            <AddToCartButtons
+            <ProductPurchaseActions
               stock={product.stock}
+              sellingType={product.selling_type}
+              localCity={product.local_city}
               product={{
                 id: product.id,
                 name: product.name,

@@ -18,6 +18,7 @@ import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { getCurrentUser } from '@/lib/auth/session';
 import { isSupabaseConfigured } from '@/lib/env';
 import { deliveryFeeFor } from '@/lib/cart';
+import { citiesMatch } from '@/lib/local';
 import type { ActionResult } from '@/lib/types';
 
 /* -------------------------------------------------------------------------- */
@@ -67,6 +68,8 @@ interface ProductRow {
   seller_id: string;
   is_approved: boolean;
   is_active: boolean;
+  selling_type: 'all_india' | 'local_only' | 'both';
+  local_city: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -109,7 +112,7 @@ export async function placeOrder(
 
   const { data, error: productsError } = await db
     .from('products')
-    .select('id, name, price, stock, seller_id, is_approved, is_active')
+    .select('id, name, price, stock, seller_id, is_approved, is_active, selling_type, local_city')
     .in('id', [...wanted.keys()]);
 
   if (productsError) {
@@ -141,6 +144,19 @@ export async function placeOrder(
         ok: false,
         error: `Only ${product.stock} left of “${product.name}”. Please update the quantity.`,
       };
+    }
+
+    // Local Only listings can only be delivered inside the seller's city. This
+    // is the authoritative check — the product page only disables the button.
+    if (product.selling_type === 'local_only') {
+      const city = product.local_city ?? 'the seller’s city';
+      if (!product.local_city || !citiesMatch(address.city, product.local_city)) {
+        return {
+          ok: false,
+          error: `“${product.name}” is available only in ${city}. Change the delivery city to continue.`,
+          fieldErrors: { 'address.city': `This seller sells only in ${city}.` },
+        };
+      }
     }
 
     const price = toMoney(product.price);

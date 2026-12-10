@@ -19,9 +19,11 @@ import { formatPrice } from '@/lib/utils';
 interface AddToCartButtonsProps {
   product: CartProductInput;
   stock: number;
+  /** True for a Local Only listing the buyer cannot receive in their city. */
+  buyNowBlocked?: boolean;
 }
 
-export function AddToCartButtons({ product, stock }: AddToCartButtonsProps) {
+export function AddToCartButtons({ product, stock, buyNowBlocked = false }: AddToCartButtonsProps) {
   const router = useRouter();
   const { addToCart, cartCount } = useCart();
 
@@ -107,7 +109,10 @@ export function AddToCartButtons({ product, stock }: AddToCartButtonsProps) {
         <button
           type="button"
           onClick={handleBuyNow}
-          disabled={disabled}
+          disabled={disabled || buyNowBlocked}
+          title={
+            buyNowBlocked ? 'This seller sells only in their own city.' : undefined
+          }
           className="btn-gold h-11"
         >
           Buy Now

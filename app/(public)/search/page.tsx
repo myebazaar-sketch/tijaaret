@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { buildMetadata } from '@/lib/seo';
 import { searchProducts } from '@/lib/queries/products';
 import { ProductCard } from '@/components/product/ProductCard';
+import { LocalCityFilter } from '@/components/product/LocalCityFilter';
 import { EmptyState } from '@/components/ui/EmptyState';
 
 /**
@@ -14,7 +16,11 @@ import { EmptyState } from '@/components/ui/EmptyState';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
-  searchParams: Promise<{ q?: string | string[] }>;
+  searchParams: Promise<{
+    q?: string | string[];
+    local?: string | string[];
+    city?: string | string[];
+  }>;
 }
 
 function firstParam(value: string | string[] | undefined): string {
@@ -37,9 +43,11 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
 }
 
 export default async function SearchPage({ searchParams }: PageProps) {
-  const { q } = await searchParams;
+  const { q, local, city } = await searchParams;
   const term = firstParam(q).trim();
-  const results = term ? await searchProducts(term) : [];
+  const cityParam = firstParam(city).replace(/[%_]/g, '').trim().slice(0, 40);
+  const localCity = firstParam(local) === '1' && cityParam ? cityParam : null;
+  const results = term ? await searchProducts(term, { localCity }) : [];
 
   return (
     <div className="container-page py-10">
@@ -59,10 +67,18 @@ export default async function SearchPage({ searchParams }: PageProps) {
           placeholder="Search saffron, cardamom, garam masala…"
           className="input"
         />
+        {localCity && <input type="hidden" name="local" value="1" />}
+        {localCity && <input type="hidden" name="city" value={localCity} />}
         <button type="submit" className="btn-primary shrink-0">
           Search
         </button>
       </form>
+
+      <div className="mt-6 max-w-xl">
+        <Suspense fallback={<div className="h-16 rounded-xl border border-stone-200" />}>
+          <LocalCityFilter />
+        </Suspense>
+      </div>
 
       <div className="mt-8">
         {!term ? (
@@ -80,6 +96,7 @@ export default async function SearchPage({ searchParams }: PageProps) {
           <>
             <p className="mb-6 text-sm text-ink-mute">
               {results.length} {results.length === 1 ? 'product' : 'products'} found
+              {localCity ? ` in ${localCity}` : ''}
             </p>
             <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               {results.map((product) => (

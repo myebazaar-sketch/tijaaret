@@ -8,7 +8,12 @@
 import { useState, useTransition } from 'react';
 import { updateStoreSettings } from '@/lib/actions/seller';
 import { BUCKETS, uploadImage, validateImageFile } from '@/lib/storage';
-import type { Seller } from '@/lib/types';
+import {
+  LOCAL_CITIES,
+  SELLING_TYPE_OPTIONS,
+  needsLocalDetails,
+} from '@/lib/local';
+import type { Seller, SellingType } from '@/lib/types';
 
 export function StoreSettingsForm({
   seller,
@@ -27,6 +32,17 @@ export function StoreSettingsForm({
   const [description, setDescription] = useState(seller.description ?? '');
   const [gst, setGst] = useState(seller.gst ?? '');
   const [fssai, setFssai] = useState(seller.fssai ?? '');
+
+  // Defaults applied to every new listing.
+  const [defaultSellingType, setDefaultSellingType] = useState<SellingType>(
+    seller.default_selling_type ?? 'all_india',
+  );
+  const [defaultCity, setDefaultCity] = useState(seller.default_city ?? seller.city ?? '');
+  const [defaultLocalAddress, setDefaultLocalAddress] = useState(
+    seller.default_local_address ?? '',
+  );
+
+  const localDefaultsEnabled = needsLocalDetails(defaultSellingType);
 
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
@@ -77,6 +93,9 @@ export function StoreSettingsForm({
           banner: bannerUrl,
           gst,
           fssai,
+          defaultSellingType,
+          defaultCity: localDefaultsEnabled ? defaultCity : '',
+          defaultLocalAddress: localDefaultsEnabled ? defaultLocalAddress : '',
         });
 
         if (!result.ok) {
@@ -248,6 +267,100 @@ export function StoreSettingsForm({
               className="block w-full text-xs text-ink-soft file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-brand-800"
             />
             {bannerPreview && <p className="mt-1 text-xs text-brand-700">New banner selected</p>}
+          </div>
+        </div>
+      </section>
+
+      <section className="card p-6">
+        <h2 className="text-base font-bold text-ink">Default selling preference</h2>
+        <p className="mt-1 text-xs text-ink-mute">
+          Applied automatically to every new product you add. You can still change it per
+          listing.
+        </p>
+
+        <fieldset className="mt-4 space-y-2">
+          <legend className="sr-only">Default selling area</legend>
+          {SELLING_TYPE_OPTIONS.map((option) => {
+            const active = defaultSellingType === option.value;
+            return (
+              <label
+                key={option.value}
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 transition-colors ${
+                  active
+                    ? 'border-brand-600 bg-brand-50'
+                    : 'border-stone-300 bg-white hover:border-brand-300'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="defaultSellingType"
+                  value={option.value}
+                  checked={active}
+                  onChange={() => setDefaultSellingType(option.value)}
+                  className="mt-1 h-4 w-4 border-stone-300 text-brand-600"
+                />
+                <span>
+                  <span className="block text-sm font-semibold text-ink">
+                    {option.label}
+                    {option.value === 'all_india' && (
+                      <span className="ml-2 text-xs font-normal text-ink-mute">Default</span>
+                    )}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-ink-mute">{option.description}</span>
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+
+        <div
+          className={`grid transition-all duration-300 ease-out ${
+            localDefaultsEnabled ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+          }`}
+          aria-hidden={!localDefaultsEnabled}
+        >
+          <div className="overflow-hidden">
+            <div className="mt-5 grid gap-4 border-t border-stone-200 pt-5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="defaultCity" className="label">
+                  Default city
+                </label>
+                <input
+                  id="defaultCity"
+                  value={defaultCity}
+                  onChange={(event) => setDefaultCity(event.target.value)}
+                  className="input"
+                  list="tijaaret-settings-cities"
+                  maxLength={60}
+                  disabled={!localDefaultsEnabled}
+                />
+                <datalist id="tijaaret-settings-cities">
+                  {LOCAL_CITIES.map((city) => (
+                    <option key={city} value={city} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="defaultLocalAddress" className="label">
+                  Default pickup address
+                </label>
+                <textarea
+                  id="defaultLocalAddress"
+                  value={defaultLocalAddress}
+                  onChange={(event) => setDefaultLocalAddress(event.target.value)}
+                  rows={3}
+                  className="input resize-y"
+                  placeholder="Shop No, Street, Area, City"
+                  maxLength={400}
+                  disabled={!localDefaultsEnabled}
+                />
+                <p className="mt-1 text-xs text-ink-mute">
+                  Pre-fills the pickup address on new listings. Buyers never see it in the public
+                  page source.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </section>

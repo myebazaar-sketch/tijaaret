@@ -2,7 +2,7 @@
   "name": "tijaaret",
   "version": "0.1.0",
   "private": true,
-  "description": "Tijaaret.com — a general multi-seller marketplace for all products, for all buyers in India.",
+  "description": "Tijaaret.com — a multi-seller marketplace where verified stores sell honestly to buyers across India.",
   "engines": {
     "node": ">=18.18.0"
   },
@@ -12,7 +12,8 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "admin:grant": "node scripts/make-admin.mjs"
+    "admin:grant": "node scripts/make-admin.mjs",
+    "db:apply": "node scripts/db-apply.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

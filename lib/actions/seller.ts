@@ -17,6 +17,7 @@ import { createSupabaseAdminClient } from '@/lib/supabaseAdmin';
 import { createSupabaseServerClient, type DbClient } from '@/lib/supabaseServer';
 import { env, isSupabaseConfigured } from '@/lib/env';
 import { getCurrentSeller, getCurrentUser } from '@/lib/auth/session';
+import { needsLocalDetails } from '@/lib/local';
 import { slugify } from '@/lib/utils';
 import type {
   ActionResult,
@@ -187,6 +188,10 @@ const settingsSchema = storeSchema
     // Logo/banner may be kept as-is when the seller does not re-upload.
     logo: z.string().trim().optional().default(''),
     banner: z.string().trim().optional().default(''),
+    // Default "where do I sell?" for every new listing.
+    defaultSellingType: z.enum(['all_india', 'local_only', 'both']).optional().default('all_india'),
+    defaultCity: z.string().trim().max(60).optional().default(''),
+    defaultLocalAddress: z.string().trim().max(400).optional().default(''),
   });
 
 export async function updateStoreSettings(
@@ -205,6 +210,14 @@ export async function updateStoreSettings(
 
   const data = parsed.data;
   const db = await createSupabaseServerClient();
+  const localDefaults =
+    data.defaultSellingType === 'all_india'
+      ? { default_selling_type: 'all_india' as const, default_city: null, default_local_address: null }
+      : {
+          default_selling_type: data.defaultSellingType,
+          default_city: data.defaultCity || null,
+          default_local_address: data.defaultLocalAddress || null,
+        };
 
   const { error } = await db
     .from('sellers')
@@ -216,6 +229,7 @@ export async function updateStoreSettings(
       state: data.state,
       gst: data.gst || null,
       fssai: data.fssai || null,
+      ...localDefaults,
       ...(data.logo ? { logo: data.logo } : {}),
       ...(data.banner ? { banner: data.banner } : {}),
     })
@@ -257,7 +271,50 @@ const productSchema = z.object({
   isAlcoholFree: z.boolean().optional().default(false),
   certificationNote: z.string().trim().max(160).optional().default(''),
   isActive: z.boolean().optional().default(true),
+  // ---------------------------- Local selling ----------------------------
+  sellingType: z.enum(['all_india', 'local_only', 'both']).optional().default('all_india'),
+  localCity: z.string().trim().max(60).optional().default(''),
+  localAddress: z.string().trim().max(400).optional().default(''),
+  localPhone: z.string().trim().max(20).optional().default(''),
+  localDeliveryType: z
+    .enum(['pickup_only', 'seller_delivery', 'both'])
+    .nullable()
+    .optional()
+    .default(null),
+  localRadius: z.enum(['5km', '10km', '25km', 'city_only']).nullable().optional().default(null),
+  showAddressPublicly: z.boolean().optional().default(false),
   id: z.string().uuid().optional(),
+}).superRefine((data, ctx) => {
+  // "All India" means no local rules at all: the extra fields are ignored.
+  if (!needsLocalDetails(data.sellingType)) return;
+
+  if (!data.localCity) {
+    ctx.addIssue({ code: 'custom', path: ['localCity'], message: 'Enter the city you sell in.' });
+  }
+  if (!data.localAddress) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['localAddress'],
+      message: 'Add the pickup address buyers will collect from.',
+    });
+  }
+  if (!/^[+]?[0-9\s-]{8,15}$/.test(data.localPhone)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['localPhone'],
+      message: 'Enter a phone number for pickup coordination.',
+    });
+  }
+  if (!data.localDeliveryType) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['localDeliveryType'],
+      message: 'Choose how local buyers receive the order.',
+    });
+  }
+  if (!data.localRadius) {
+    ctx.addIssue({ code: 'custom', path: ['localRadius'], message: 'Choose a delivery radius.' });
+  }
 });
 
 export async function saveProduct(input: ProductInput): Promise<ActionResult<{ id: string }>> {
@@ -295,6 +352,27 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     is_alcohol_free: data.isAlcoholFree,
     certification_note: data.certificationNote || null,
     is_active: data.isActive,
+    // All India listings never carry local data — the form may have left stale
+    // values behind when the seller switched the radio back.
+    ...(data.sellingType === 'all_india'
+      ? {
+          selling_type: 'all_india' as const,
+          local_city: null,
+          local_address: null,
+          local_phone: null,
+          local_delivery_type: null,
+          local_radius: null,
+          show_address_publicly: false,
+        }
+      : {
+          selling_type: data.sellingType,
+          local_city: data.localCity,
+          local_address: data.localAddress,
+          local_phone: data.localPhone,
+          local_delivery_type: data.localDeliveryType,
+          local_radius: data.localRadius,
+          show_address_publicly: data.showAddressPublicly,
+        }),
   };
 
   if (data.id) {

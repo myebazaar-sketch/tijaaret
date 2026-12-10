@@ -14,7 +14,7 @@ export const metadata: Metadata = noIndexMetadata(
 export const dynamic = 'force-dynamic';
 
 export default async function NewProductPage() {
-  const { user } = await requireSeller();
+  const { user, seller } = await requireSeller();
   const categories = await listCategories();
 
   return (
@@ -45,6 +45,11 @@ export default async function NewProductPage() {
       ) : (
         <ProductForm
           userId={user.id}
+          defaults={{
+            sellingType: seller.default_selling_type ?? 'all_india',
+            city: seller.default_city ?? seller.city ?? '',
+            address: seller.default_local_address ?? '',
+          }}
           categories={categories.map((category) => ({
             id: category.id,
             name: category.name,

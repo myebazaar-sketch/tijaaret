@@ -55,6 +55,11 @@ export default async function EditProductPage({ params }: PageProps) {
       <ProductForm
         userId={user.id}
         product={product}
+        defaults={{
+          sellingType: seller.default_selling_type ?? 'all_india',
+          city: seller.default_city ?? seller.city ?? '',
+          address: seller.default_local_address ?? '',
+        }}
         categories={categories.map((category) => ({
           id: category.id,
           name: category.name,

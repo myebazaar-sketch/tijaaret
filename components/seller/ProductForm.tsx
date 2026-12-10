@@ -18,19 +18,42 @@ import Image from 'next/image';
 import { saveProduct } from '@/lib/actions/seller';
 import { BUCKETS, MAX_PRODUCT_IMAGES, uploadImages, validateImageFile } from '@/lib/storage';
 import { discountFromPrices, getAttributeFields, isFoodCategory } from '@/lib/catalog';
+import {
+  DELIVERY_TYPE_OPTIONS,
+  LOCAL_CITIES,
+  RADIUS_OPTIONS,
+  SELLING_TYPE_OPTIONS,
+  needsLocalDetails,
+} from '@/lib/local';
 import { formatPrice, slugify } from '@/lib/utils';
-import type { CategorySummary, ProductWithRelations } from '@/lib/types';
+import type {
+  CategorySummary,
+  LocalDeliveryType,
+  LocalRadius,
+  ProductWithRelations,
+  SellingType,
+} from '@/lib/types';
 
 type VegChoice = 'veg' | 'non_veg' | 'na';
+
+/** Store-level defaults applied to a brand-new listing. */
+export interface SellingDefaults {
+  sellingType: SellingType;
+  city: string;
+  address: string;
+}
 
 export function ProductForm({
   userId,
   categories,
   product,
+  defaults,
 }: {
   userId: string;
   categories: CategorySummary[];
   product?: ProductWithRelations | null;
+  /** Pre-fills "where do you want to sell this product?" from store settings. */
+  defaults?: SellingDefaults;
 }) {
   const router = useRouter();
   const isEdit = Boolean(product);
@@ -56,6 +79,29 @@ export function ProductForm({
 
   const [existingImages, setExistingImages] = useState<string[]>(product?.images ?? []);
   const [newFiles, setNewFiles] = useState<{ file: File; preview: string }[]>([]);
+
+  // ------------------------- Local selling control -------------------------
+  const [sellingType, setSellingType] = useState<SellingType>(
+    product?.selling_type ?? defaults?.sellingType ?? 'all_india',
+  );
+  const [localCity, setLocalCity] = useState(
+    product?.local_city ?? defaults?.city ?? '',
+  );
+  const [localAddress, setLocalAddress] = useState(
+    product?.local_address ?? defaults?.address ?? '',
+  );
+  const [localPhone, setLocalPhone] = useState(product?.local_phone ?? '');
+  const [localDeliveryType, setLocalDeliveryType] = useState<LocalDeliveryType | ''>(
+    product?.local_delivery_type ?? '',
+  );
+  const [localRadius, setLocalRadius] = useState<LocalRadius | ''>(product?.local_radius ?? '');
+  // "Show only my city publicly" is the privacy-first default, so it maps to
+  // show_address_publicly = false.
+  const [hideAddressUntilOrder, setHideAddressUntilOrder] = useState(
+    product ? !product.show_address_publicly : true,
+  );
+
+  const localEnabled = needsLocalDetails(sellingType);
 
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -136,6 +182,13 @@ export function ProductForm({
           isAlcoholFree,
           certificationNote,
           isActive,
+          sellingType,
+          localCity: localEnabled ? localCity : '',
+          localAddress: localEnabled ? localAddress : '',
+          localPhone: localEnabled ? localPhone : '',
+          localDeliveryType: localEnabled ? localDeliveryType || null : null,
+          localRadius: localEnabled ? localRadius || null : null,
+          showAddressPublicly: localEnabled ? !hideAddressUntilOrder : false,
         });
 
         if (!result.ok) {
@@ -451,6 +504,192 @@ export function ProductForm({
               <p className="mt-1 text-xs text-ink-mute">
                 Shown as a small badge. Leave empty if you have nothing to declare.
               </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ---------------------- Local selling control ----------------------- */}
+        <section className="card p-6">
+          <h2 className="text-base font-bold text-ink">
+            Where do you want to sell this product?
+          </h2>
+          <p className="mt-1 text-xs text-ink-mute">
+            Choose All India for doorstep shipping, or a local option to meet buyers in your own
+            city — pickup from your shop, or delivery you handle yourself.
+          </p>
+
+          <fieldset className="mt-4 space-y-2">
+            <legend className="sr-only">Selling area</legend>
+            {SELLING_TYPE_OPTIONS.map((option) => {
+              const active = sellingType === option.value;
+              return (
+                <label
+                  key={option.value}
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 transition-colors ${
+                    active
+                      ? 'border-brand-600 bg-brand-50'
+                      : 'border-stone-300 bg-white hover:border-brand-300'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="sellingType"
+                    value={option.value}
+                    checked={active}
+                    onChange={() => setSellingType(option.value)}
+                    className="mt-1 h-4 w-4 border-stone-300 text-brand-600"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-ink">
+                      {option.label}
+                      {option.value === 'all_india' && (
+                        <span className="ml-2 text-xs font-normal text-ink-mute">Default</span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-ink-mute">{option.description}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+          {err('sellingType')}
+
+          {/* Smooth show/hide: the grid row collapses to 0fr when All India. */}
+          <div
+            className={`grid transition-all duration-300 ease-out ${
+              localEnabled ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+            }`}
+            aria-hidden={!localEnabled}
+          >
+            <div className="overflow-hidden">
+              <div className="mt-5 grid gap-4 border-t border-stone-200 pt-5 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label htmlFor="localAddress" className="label">
+                    Local Pickup Address
+                  </label>
+                  <textarea
+                    id="localAddress"
+                    value={localAddress}
+                    onChange={(event) => setLocalAddress(event.target.value)}
+                    rows={3}
+                    className="input resize-y"
+                    placeholder="Shop No, Street, Area, City"
+                    maxLength={400}
+                    disabled={!localEnabled}
+                  />
+                  <p className="mt-1 text-xs text-ink-mute">
+                    Shared only with buyers who ask for pickup details — never printed in the
+                    public page.
+                  </p>
+                  {err('localAddress')}
+                </div>
+
+                <div>
+                  <label htmlFor="localPhone" className="label">
+                    Local Phone Number
+                  </label>
+                  <input
+                    id="localPhone"
+                    value={localPhone}
+                    onChange={(event) => setLocalPhone(event.target.value)}
+                    className="input"
+                    inputMode="tel"
+                    placeholder="For pickup coordination"
+                    maxLength={20}
+                    disabled={!localEnabled}
+                  />
+                  {err('localPhone')}
+                </div>
+
+                <div>
+                  <label htmlFor="localCity" className="label">
+                    City
+                  </label>
+                  <input
+                    id="localCity"
+                    value={localCity}
+                    onChange={(event) => setLocalCity(event.target.value)}
+                    className="input"
+                    list="tijaaret-local-cities"
+                    placeholder="e.g. Gurugram"
+                    maxLength={60}
+                    disabled={!localEnabled}
+                  />
+                  <datalist id="tijaaret-local-cities">
+                    {LOCAL_CITIES.map((city) => (
+                      <option key={city} value={city} />
+                    ))}
+                  </datalist>
+                  <p className="mt-1 text-xs text-ink-mute">
+                    Pre-filled from your store city. Buyers in this city can order.
+                  </p>
+                  {err('localCity')}
+                </div>
+
+                <div>
+                  <label htmlFor="localDeliveryType" className="label">
+                    Local Delivery Type
+                  </label>
+                  <select
+                    id="localDeliveryType"
+                    value={localDeliveryType}
+                    onChange={(event) =>
+                      setLocalDeliveryType(event.target.value as LocalDeliveryType | '')
+                    }
+                    className="input"
+                    disabled={!localEnabled}
+                  >
+                    <option value="">Select…</option>
+                    {DELIVERY_TYPE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  {err('localDeliveryType')}
+                </div>
+
+                <div>
+                  <label htmlFor="localRadius" className="label">
+                    Delivery Radius
+                  </label>
+                  <select
+                    id="localRadius"
+                    value={localRadius}
+                    onChange={(event) => setLocalRadius(event.target.value as LocalRadius | '')}
+                    className="input"
+                    disabled={!localEnabled}
+                  >
+                    <option value="">Select…</option>
+                    {RADIUS_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  {err('localRadius')}
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      checked={hideAddressUntilOrder}
+                      onChange={(event) => setHideAddressUntilOrder(event.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-stone-300 text-brand-600"
+                      disabled={!localEnabled}
+                    />
+                    <span>
+                      Show only my city publicly. Hide full address until order is placed.
+                      <span className="mt-0.5 block text-xs text-ink-mute">
+                        {hideAddressUntilOrder
+                          ? 'Shoppers see your city. The exact pickup point is shared with signed-in buyers.'
+                          : 'Your full pickup address can be shown to any shopper who asks for pickup details.'}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
         </section>

@@ -10,6 +10,11 @@
 --    seller  -> owns one store; can CRUD only its own products; sees its own orders
 --    buyer   -> sees approved products; sees only its own orders/reviews
 --    anon    -> sees approved sellers, categories, approved+active products
+--               (but never a product's local_address / local_phone)
+--
+--  LOCAL SELLING
+--    products.selling_type: all_india | local_only | both
+--    sellers.default_selling_type pre-fills the seller's new listings.
 -- ===========================================================================
 
 begin;
@@ -82,6 +87,12 @@ create table if not exists public.sellers (
   is_approved boolean not null default false,
   rating      numeric(2,1) not null default 0
               constraint sellers_rating_check check (rating >= 0 and rating <= 5),
+  -- Default "where do I sell?" applied to every new listing.
+  default_selling_type  text not null default 'all_india'
+              constraint sellers_default_selling_type_check
+              check (default_selling_type in ('all_india', 'local_only', 'both')),
+  default_city          text,
+  default_local_address text,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   constraint sellers_slug_format check (store_slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
@@ -130,6 +141,23 @@ create table if not exists public.products (
                       constraint products_is_veg_check check (is_veg in ('veg', 'non_veg', 'na')),
   is_alcohol_free     boolean not null default false,
   certification_note  text,
+  -- Local selling control. local_address / local_phone are never granted to
+  -- the anon role (see "Column-level privileges" at the end of this file).
+  selling_type          text not null default 'all_india'
+                        constraint products_selling_type_check
+                        check (selling_type in ('all_india', 'local_only', 'both')),
+  local_city            text,
+  local_address         text,
+  local_phone           text,
+  local_delivery_type   text
+                        constraint products_local_delivery_type_check
+                        check (local_delivery_type is null
+                               or local_delivery_type in ('pickup_only', 'seller_delivery', 'both')),
+  local_radius          text
+                        constraint products_local_radius_check
+                        check (local_radius is null
+                               or local_radius in ('5km', '10km', '25km', 'city_only')),
+  show_address_publicly boolean not null default false,
   approval_status     text not null default 'pending'
                       constraint products_approval_status_check
                       check (approval_status in ('pending', 'approved', 'rejected')),
@@ -237,6 +265,60 @@ alter table public.products
   add column if not exists approval_status    text not null default 'pending',
   add column if not exists rejection_note     text;
 
+-- Local selling control (see supabase/local-selling.sql for the full migration).
+alter table public.products
+  add column if not exists selling_type          text not null default 'all_india',
+  add column if not exists local_city            text,
+  add column if not exists local_address         text,
+  add column if not exists local_phone           text,
+  add column if not exists local_delivery_type   text,
+  add column if not exists local_radius          text,
+  add column if not exists show_address_publicly boolean not null default false;
+
+alter table public.sellers
+  add column if not exists default_selling_type  text not null default 'all_india',
+  add column if not exists default_city          text,
+  add column if not exists default_local_address text;
+
+do $$
+begin
+  alter table public.products
+    add constraint products_selling_type_check
+    check (selling_type in ('all_india', 'local_only', 'both'));
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.products
+    add constraint products_local_delivery_type_check
+    check (local_delivery_type is null
+           or local_delivery_type in ('pickup_only', 'seller_delivery', 'both'));
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.products
+    add constraint products_local_radius_check
+    check (local_radius is null
+           or local_radius in ('5km', '10km', '25km', 'city_only'));
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.sellers
+    add constraint sellers_default_selling_type_check
+    check (default_selling_type in ('all_india', 'local_only', 'both'));
+exception when duplicate_object then null;
+end $$;
+
+update public.sellers
+   set default_city = city
+ where default_city is null
+   and city is not null;
+
 -- Constraints are added separately because `ADD CONSTRAINT IF NOT EXISTS`
 -- does not exist in Postgres.
 do $$
@@ -314,6 +396,16 @@ create index if not exists products_description_trgm_idx
   on public.products using gin (description gin_trgm_ops);
 
 create index if not exists sellers_approved_idx on public.sellers (is_approved);
+
+-- Local selling: case-insensitive city lookup (ILIKE) + the exact shape of the
+-- public "local only" catalogue query used by /city/[city].
+create index if not exists products_local_city_trgm_idx
+  on public.products using gin (local_city gin_trgm_ops);
+create index if not exists products_local_listing_idx
+  on public.products (local_city, created_at desc)
+  where is_approved and is_active and selling_type in ('local_only', 'both');
+create index if not exists sellers_default_city_trgm_idx
+  on public.sellers using gin (default_city gin_trgm_ops);
 
 create index if not exists orders_buyer_id_idx  on public.orders (buyer_id);
 create index if not exists orders_seller_id_idx on public.orders (seller_id);
@@ -797,7 +889,40 @@ create policy banners_write_admin
   with check (public.is_admin());
 
 -- ---------------------------------------------------------------------------
--- 8. Storage buckets + policies
+-- 8. Column-level privileges (privacy)
+-- ---------------------------------------------------------------------------
+-- The exact pickup point and the seller's phone must never reach a logged-out
+-- browser — not in page HTML, not through the REST API. Supabase grants anon a
+-- table-wide SELECT, which covers every column and cannot be narrowed, so it is
+-- replaced by an explicit column grant that omits local_address / local_phone.
+--
+-- Signed-in buyers read those two columns through a Server Action.
+-- If you add a public column to products, add it to the list below.
+revoke select on table public.products from anon;
+
+grant select (
+  id, seller_id, category_id, name, slug,
+  short_description, description,
+  price, mrp, stock, images, attributes,
+  is_halal, is_veg, is_alcohol_free, certification_note,
+  approval_status, rejection_note, is_approved, is_active,
+  created_at, updated_at,
+  selling_type, local_city, local_delivery_type, local_radius, show_address_publicly
+) on table public.products to anon;
+
+-- Same treatment for the store's default pickup address.
+revoke select on table public.sellers from anon;
+
+grant select (
+  id, user_id, store_name, store_slug, owner_name, description,
+  logo, banner, city, state, gst, fssai,
+  commission_rate, rejection_note, is_approved, rating,
+  default_selling_type, default_city,
+  created_at, updated_at
+) on table public.sellers to anon;
+
+-- ---------------------------------------------------------------------------
+-- 9. Storage buckets + policies
 -- ---------------------------------------------------------------------------
 -- Convention: files live at  <bucket>/<auth.uid()>/<filename>
 --   seller-logos    -> store logo      (2 MB)
@@ -848,12 +973,15 @@ create policy marketplace_images_owner_delete
   );
 
 -- ---------------------------------------------------------------------------
--- 9. Privileges (RLS still applies on top of these)
+-- 10. Privileges (RLS still applies on top of these)
 -- ---------------------------------------------------------------------------
 grant usage on schema public to anon, authenticated;
 
-grant select on public.categories, public.sellers, public.products, public.reviews,
-  public.banners
+-- NOTE: public.products and public.sellers are deliberately absent from this
+-- list. Anon gets explicit column-level grants instead (section 8) so
+-- local_address, local_phone and default_local_address stay private. A
+-- table-wide grant here would override them.
+grant select on public.categories, public.reviews, public.banners
   to anon;
 grant select, insert, update, delete
   on public.profiles, public.sellers, public.categories, public.products,
