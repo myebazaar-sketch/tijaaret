@@ -10,6 +10,8 @@ export interface BuyerOrderSummary {
   total: number | string;
   status: OrderStatus;
   payment_method: string;
+  /** Drives the delivery-aware wording of the status ("Out for delivery"). */
+  delivery_method: DeliveryMethod | null;
   created_at: string;
   seller: { store_name: string; store_slug: string } | null;
   order_items: { count: number }[];
@@ -31,6 +33,10 @@ export interface BuyerOrderDetail {
   delivery_charge: number | string;
   pickup_address: string | null;
   pickup_phone: string | null;
+  /** Courier details, shown to the buyer once the seller ships. */
+  tracking_courier: string | null;
+  tracking_number: string | null;
+  tracking_url: string | null;
   address: Record<string, string | undefined> | null;
   created_at: string;
   seller: { store_name: string; store_slug: string } | null;
@@ -41,7 +47,7 @@ export async function listBuyerOrders(db: DbClient, buyerId: string): Promise<Bu
   const { data, error } = await db
     .from('orders')
     .select(
-      'id, total, status, payment_method, created_at, seller:sellers!orders_seller_id_fkey ( store_name, store_slug ), order_items(count)',
+      'id, total, status, payment_method, delivery_method, created_at, seller:sellers!orders_seller_id_fkey ( store_name, store_slug ), order_items(count)',
     )
     .eq('buyer_id', buyerId)
     .order('created_at', { ascending: false });
@@ -63,6 +69,7 @@ export async function getBuyerOrder(
     .select(
       `id, total, status, payment_method, address, created_at,
        delivery_method, delivery_charge, pickup_address, pickup_phone,
+       tracking_courier, tracking_number, tracking_url,
        seller:sellers!orders_seller_id_fkey ( store_name, store_slug ),
        items:order_items ( id, qty, price, product:products!order_items_product_id_fkey ( id, name, slug, images ) )`,
     )

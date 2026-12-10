@@ -4,11 +4,14 @@
  */
 
 import type { DbClient } from '@/lib/supabaseServer';
+import { OPEN_ORDER_STATUSES } from '@/lib/order-flow';
+import type { DeliveryMethod, OrderStatus } from '@/lib/types';
 
 export interface SellerStats {
   totalProducts: number;
   liveProducts: number;
   totalOrders: number;
+  /** Orders the seller has not finished: pending, confirmed, packed, shipped. */
   pendingOrders: number;
   revenue: number;
 }
@@ -35,35 +38,145 @@ export async function getSellerStats(db: DbClient, sellerId: string): Promise<Se
     totalProducts: products.count ?? 0,
     liveProducts: liveProducts.count ?? 0,
     totalOrders: orderRows.length,
-    pendingOrders: orderRows.filter((row) => row.status === 'pending').length,
+    pendingOrders: orderRows.filter((row) =>
+      OPEN_ORDER_STATUSES.includes(row.status as OrderStatus),
+    ).length,
     revenue,
   };
 }
 
-export interface SellerOrderRow {
+export interface SellerOrderItem {
+  id: string;
+  qty: number;
+  price: number | string;
+  /** Null when the listing was deleted after the sale. */
+  product: { id: string; name: string; slug: string; images: string[] } | null;
+}
+
+/** Who receives the parcel — snapshotted on the order at checkout. */
+export interface OrderAddress {
+  full_name?: string;
+  phone?: string;
+  line1?: string;
+  line2?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  country?: string;
+}
+
+export interface SellerOrder {
+  id: string;
+  status: OrderStatus;
+  total: number | string;
+  payment_method: string;
+  /** Null only for orders placed before delivery methods existed. */
+  delivery_method: DeliveryMethod | null;
+  delivery_charge: number | string;
+  /** Pickup point snapshot — pickup orders only. */
+  pickup_address: string | null;
+  pickup_phone: string | null;
+  /** Courier details the seller filled in when shipping. All optional. */
+  tracking_courier: string | null;
+  tracking_number: string | null;
+  tracking_url: string | null;
+  created_at: string;
+  address: OrderAddress | null;
+  items: SellerOrderItem[];
+}
+
+/**
+ * Everything the seller needs to pack and hand over an order: the items (with
+ * their photos), the buyer's details and the delivery method that was paid for.
+ */
+const SELLER_ORDER_SELECT = `
+  id, status, total, payment_method, delivery_method, delivery_charge,
+  pickup_address, pickup_phone, tracking_courier, tracking_number, tracking_url,
+  created_at, address,
+  items:order_items (
+    id, qty, price,
+    product:products!order_items_product_id_fkey ( id, name, slug, images )
+  )
+`;
+
+/** PostgREST returns a to-one join as an object, or a 1-item array. */
+function one<T>(value: T | T[] | null): T | null {
+  if (!value) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+interface RawSellerOrder {
   id: string;
   status: string;
   total: number | string;
   payment_method: string;
-  /** Null only for orders placed before delivery methods existed. */
   delivery_method: string | null;
   delivery_charge: number | string;
+  pickup_address: string | null;
+  pickup_phone: string | null;
+  tracking_courier: string | null;
+  tracking_number: string | null;
+  tracking_url: string | null;
   created_at: string;
-  /** Buyer's delivery address (also holds the phone for pickup orders). */
-  address: Record<string, unknown> | null;
-  order_items: { count: number }[];
+  address: OrderAddress | null;
+  items:
+    | {
+        id: string;
+        qty: number;
+        price: number | string;
+        product:
+          | { id: string; name: string; slug: string; images: string[] | null }
+          | { id: string; name: string; slug: string; images: string[] | null }[]
+          | null;
+      }[]
+    | null;
+}
+
+function toSellerOrder(row: RawSellerOrder): SellerOrder {
+  const items = (row.items ?? []).map<SellerOrderItem>((item) => {
+    const product = one(item.product);
+
+    return {
+      id: item.id,
+      qty: item.qty,
+      price: item.price,
+      product: product
+        ? {
+            id: product.id,
+            name: product.name,
+            slug: product.slug,
+            images: (product.images ?? []).filter(Boolean),
+          }
+        : null,
+    };
+  });
+
+  return {
+    id: row.id,
+    status: row.status as OrderStatus,
+    total: row.total,
+    payment_method: row.payment_method,
+    delivery_method: (row.delivery_method ?? null) as DeliveryMethod | null,
+    delivery_charge: row.delivery_charge,
+    pickup_address: row.pickup_address,
+    pickup_phone: row.pickup_phone,
+    tracking_courier: row.tracking_courier,
+    tracking_number: row.tracking_number,
+    tracking_url: row.tracking_url,
+    created_at: row.created_at,
+    address: row.address,
+    items,
+  };
 }
 
 export async function listSellerOrders(
   db: DbClient,
   sellerId: string,
-  limit = 50,
-): Promise<SellerOrderRow[]> {
+  limit = 100,
+): Promise<SellerOrder[]> {
   const { data, error } = await db
     .from('orders')
-    .select(
-      'id, status, total, payment_method, delivery_method, delivery_charge, created_at, address, order_items(count)',
-    )
+    .select(SELLER_ORDER_SELECT)
     .eq('seller_id', sellerId)
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -73,7 +186,28 @@ export async function listSellerOrders(
     return [];
   }
 
-  return (data ?? []) as unknown as SellerOrderRow[];
+  return ((data ?? []) as unknown as RawSellerOrder[]).map(toSellerOrder);
+}
+
+/** One order, scoped by RLS to the seller's own store. */
+export async function getSellerOrder(
+  db: DbClient,
+  sellerId: string,
+  orderId: string,
+): Promise<SellerOrder | null> {
+  const { data, error } = await db
+    .from('orders')
+    .select(SELLER_ORDER_SELECT)
+    .eq('id', orderId)
+    .eq('seller_id', sellerId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('[sellerDashboard.getSellerOrder]', error.message);
+    return null;
+  }
+
+  return data ? toSellerOrder(data as unknown as RawSellerOrder) : null;
 }
 
 /* -------------------------------------------------------------------------- */

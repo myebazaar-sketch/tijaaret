@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { listBuyerOrders } from '@/lib/queries/orders';
 import { formatPrice } from '@/lib/utils';
 import { noIndexMetadata } from '@/lib/seo';
+import { statusLabelFor } from '@/lib/order-flow';
 import { EmptyState } from '@/components/ui/EmptyState';
 
 export const metadata: Metadata = noIndexMetadata(
@@ -60,7 +61,7 @@ export default async function BuyerOrdersPage() {
                       STATUS_STYLES[order.status] ?? 'bg-stone-100 text-stone-600'
                     }`}
                   >
-                    {order.status}
+                    {statusLabelFor(order.status, order.delivery_method)}
                   </span>
                   <span className="ml-auto text-sm font-semibold text-ink">
                     {formatPrice(order.total)}

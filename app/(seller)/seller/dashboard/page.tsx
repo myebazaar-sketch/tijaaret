@@ -30,7 +30,7 @@ export default async function SellerDashboardPage() {
     { label: 'Total Products', value: String(stats.totalProducts), hint: `${stats.liveProducts} live` },
     { label: 'Total Orders', value: String(stats.totalOrders), hint: 'all time' },
     { label: 'Total Revenue', value: formatPrice(stats.revenue), hint: 'excl. cancelled' },
-    { label: 'Pending Orders', value: String(stats.pendingOrders), hint: 'need action' },
+    { label: 'To Fulfil', value: String(stats.pendingOrders), hint: 'need action' },
   ];
 
   return (

@@ -2,6 +2,8 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { requireSeller } from '@/lib/auth/session';
 import { signOut } from '@/lib/auth/actions';
+import { createSupabaseServerClient } from '@/lib/supabaseServer';
+import { OPEN_ORDER_STATUSES } from '@/lib/order-flow';
 import { env } from '@/lib/env';
 import { noIndexMetadata } from '@/lib/seo';
 import { SellerSidebar } from '@/components/seller/SellerSidebar';
@@ -18,6 +20,14 @@ export const dynamic = 'force-dynamic';
 export default async function SellerLayout({ children }: { children: React.ReactNode }) {
   // Redirects to /login (or /seller/register) when the visitor has no store.
   const { seller, user } = await requireSeller();
+
+  // Count of orders that still need the seller — shown next to "Orders".
+  const supabase = await createSupabaseServerClient();
+  const { count: openOrders } = await supabase
+    .from('orders')
+    .select('id', { count: 'exact', head: true })
+    .eq('seller_id', seller.id)
+    .in('status', OPEN_ORDER_STATUSES);
 
   return (
     <div className="min-h-screen bg-stone-50">
@@ -64,7 +74,7 @@ export default async function SellerLayout({ children }: { children: React.React
           <p className="mb-2 hidden px-3 text-xs font-semibold uppercase tracking-wide text-ink-mute lg:block">
             {seller.store_name}
           </p>
-          <SellerSidebar />
+          <SellerSidebar openOrders={openOrders ?? 0} />
         </aside>
 
         <main className="min-w-0">{children}</main>

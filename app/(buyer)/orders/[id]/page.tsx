@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { getBuyerOrder, getReviewedProductIds } from '@/lib/queries/orders';
 import { formatPrice, primaryImage } from '@/lib/utils';
 import { noIndexMetadata } from '@/lib/seo';
+import { statusLabelFor } from '@/lib/order-flow';
 import { ReviewForm } from '@/components/reviews/ReviewForm';
 import { DeliveryNotice } from '@/components/checkout/DeliveryNotice';
 
@@ -51,7 +52,9 @@ export default async function BuyerOrderDetailPage({ params }: PageProps) {
         <h1 className="text-2xl font-bold tracking-tight text-ink">
           Order #{order.id.slice(0, 8)}
         </h1>
-        <span className="badge capitalize bg-brand-50 text-brand-800">{order.status}</span>
+        <span className="badge capitalize bg-brand-50 text-brand-800">
+          {statusLabelFor(order.status, order.delivery_method)}
+        </span>
       </div>
       <p className="mt-1 text-sm text-ink-mute">
         {order.seller?.store_name ?? 'Store'} ·{' '}
@@ -151,6 +154,34 @@ export default async function BuyerOrderDetailPage({ params }: PageProps) {
         buyerPhone={order.address?.phone ?? null}
         deliveryCharge={order.delivery_charge}
       />
+
+      {order.tracking_number && (
+        <section className="mt-4 card p-4">
+          <h2 className="text-sm font-semibold text-ink">Courier tracking</h2>
+          <dl className="mt-2 space-y-1 text-sm">
+            {order.tracking_courier && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-ink-mute">Courier</dt>
+                <dd className="text-ink">{order.tracking_courier}</dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-3">
+              <dt className="text-ink-mute">Tracking no.</dt>
+              <dd className="font-mono text-ink">{order.tracking_number}</dd>
+            </div>
+          </dl>
+          {order.tracking_url && (
+            <a
+              href={order.tracking_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 inline-block text-sm font-semibold text-brand-700 hover:underline"
+            >
+              Track this parcel →
+            </a>
+          )}
+        </section>
+      )}
 
       {order.address && (
         <section className="mt-6 card p-4">

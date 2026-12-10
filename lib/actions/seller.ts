@@ -18,9 +18,11 @@ import { createSupabaseServerClient, type DbClient } from '@/lib/supabaseServer'
 import { env, isSupabaseConfigured } from '@/lib/env';
 import { getCurrentSeller, getCurrentUser } from '@/lib/auth/session';
 import { needsLocalDetails } from '@/lib/local';
+import { SELLER_TRANSITIONS } from '@/lib/order-flow';
 import { slugify } from '@/lib/utils';
 import type {
   ActionResult,
+  OrderStatus,
   ProductInput,
   StoreRegisterInput,
   StoreSettingsInput,
@@ -490,5 +492,164 @@ export async function deleteProduct(productId: string): Promise<ActionResult<nul
 
   revalidatePath('/seller/dashboard/products');
   revalidateProductSurfaces();
+  return { ok: true, data: null };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  4. Order fulfilment                                                       */
+/* -------------------------------------------------------------------------- */
+
+const sellerOrderStatusSchema = z.object({
+  orderId: z.string().uuid('That order id is not valid.'),
+  status: z.enum(['confirmed', 'packed', 'shipped', 'delivered', 'cancelled']),
+});
+
+/** Courier details are optional: a seller may ship first and add them later. */
+const trackingSchema = z.object({
+  courier: z.string().trim().max(60, 'Courier name is too long.').optional().default(''),
+  number: z.string().trim().max(64, 'Tracking number is too long.').optional().default(''),
+  url: z
+    .string()
+    .trim()
+    .max(300)
+    .optional()
+    .default('')
+    .refine((value) => value === '' || /^https?:\/\/\S+$/i.test(value), {
+      message: 'Tracking link must start with http:// or https://',
+    }),
+});
+
+const sellerTrackingSchema = trackingSchema.extend({
+  orderId: z.string().uuid('That order id is not valid.'),
+});
+
+export interface OrderTrackingInput {
+  courier?: string;
+  number?: string;
+  url?: string;
+}
+
+/** Empty strings are stored as NULL so "cleared" really is cleared. */
+function trackingColumns(tracking: OrderTrackingInput) {
+  return {
+    tracking_courier: tracking.courier?.trim() || null,
+    tracking_number: tracking.number?.trim() || null,
+    tracking_url: tracking.url?.trim() || null,
+  };
+}
+
+/**
+ * Moves one of the seller's own orders forward, optionally recording the
+ * courier details at the same time.
+ *
+ * Ownership is proven twice: the query is scoped by `seller_id` and RLS only
+ * lets a seller touch their own orders. The database trigger additionally
+ * freezes the money and the delivery snapshot (supabase/seller-fulfilment.sql).
+ */
+export async function updateSellerOrderStatus(
+  orderId: string,
+  status: OrderStatus,
+  tracking?: OrderTrackingInput,
+): Promise<ActionResult<{ status: OrderStatus }>> {
+  if (!isSupabaseConfigured) return NOT_CONNECTED;
+
+  const seller = await getCurrentSeller();
+  if (!seller) return { ok: false, error: 'No store found for this account.' };
+
+  const parsed = sellerOrderStatusSchema.safeParse({ orderId, status });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? 'That update is not valid.' };
+  }
+
+  let trackingPatch: ReturnType<typeof trackingColumns> | null = null;
+  if (tracking && (tracking.courier || tracking.number || tracking.url)) {
+    const parsedTracking = trackingSchema.safeParse(tracking);
+    if (!parsedTracking.success) {
+      return { ok: false, error: parsedTracking.error.issues[0]?.message ?? 'Check the tracking details.' };
+    }
+    trackingPatch = trackingColumns(parsedTracking.data);
+  }
+
+  const db = await createSupabaseServerClient();
+
+  const { data: current, error: readError } = await db
+    .from('orders')
+    .select('id, status')
+    .eq('id', parsed.data.orderId)
+    .eq('seller_id', seller.id)
+    .maybeSingle();
+
+  if (readError) return { ok: false, error: readError.message };
+  if (!current) return { ok: false, error: 'That order is not part of your store.' };
+
+  const from = (current as { status: OrderStatus }).status;
+  const allowed = SELLER_TRANSITIONS[from] ?? [];
+
+  if (!allowed.includes(parsed.data.status)) {
+    return {
+      ok: false,
+      error: `An order that is “${from}” cannot be moved to “${parsed.data.status}”.`,
+    };
+  }
+
+  const { error } = await db
+    .from('orders')
+    .update({ status: parsed.data.status, ...(trackingPatch ?? {}) })
+    .eq('id', parsed.data.orderId)
+    .eq('seller_id', seller.id);
+
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath('/seller/dashboard');
+  revalidatePath('/seller/dashboard/orders');
+  revalidatePath(`/seller/dashboard/orders/${parsed.data.orderId}`);
+  revalidatePath('/orders');
+  revalidatePath(`/orders/${parsed.data.orderId}`);
+
+  return { ok: true, data: { status: parsed.data.status } };
+}
+
+/**
+ * Adds or corrects the courier details of an order without touching its status
+ * — used when the seller shipped first and got the AWB number afterwards.
+ */
+export async function saveSellerOrderTracking(
+  orderId: string,
+  tracking: OrderTrackingInput,
+): Promise<ActionResult<null>> {
+  if (!isSupabaseConfigured) return NOT_CONNECTED;
+
+  const seller = await getCurrentSeller();
+  if (!seller) return { ok: false, error: 'No store found for this account.' };
+
+  const parsed = sellerTrackingSchema.safeParse({ orderId, ...tracking });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the tracking details.' };
+  }
+
+  const db = await createSupabaseServerClient();
+
+  const { data: current, error: readError } = await db
+    .from('orders')
+    .select('id, status')
+    .eq('id', parsed.data.orderId)
+    .eq('seller_id', seller.id)
+    .maybeSingle();
+
+  if (readError) return { ok: false, error: readError.message };
+  if (!current) return { ok: false, error: 'That order is not part of your store.' };
+
+  const { error } = await db
+    .from('orders')
+    .update(trackingColumns(parsed.data))
+    .eq('id', parsed.data.orderId)
+    .eq('seller_id', seller.id);
+
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath('/seller/dashboard/orders');
+  revalidatePath(`/seller/dashboard/orders/${parsed.data.orderId}`);
+  revalidatePath(`/orders/${parsed.data.orderId}`);
+
   return { ok: true, data: null };
 }

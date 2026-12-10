@@ -26,7 +26,7 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function SellerSidebar() {
+export function SellerSidebar({ openOrders = 0 }: { openOrders?: number }) {
   const pathname = usePathname();
 
   return (
@@ -36,18 +36,30 @@ export function SellerSidebar() {
     >
       {NAV.map((item) => {
         const active = isActive(pathname, item.href);
+        const showBadge = item.href === '/seller/dashboard/orders' && openOrders > 0;
+
         return (
           <Link
             key={item.href}
             href={item.href}
             aria-current={active ? 'page' : undefined}
-            className={`shrink-0 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+            className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
               active
                 ? 'bg-brand-600 text-white'
                 : 'text-ink-soft hover:bg-brand-50 hover:text-brand-800'
             }`}
           >
             {item.label}
+            {showBadge && (
+              <span
+                className={`ml-auto grid h-5 min-w-[1.25rem] place-items-center rounded-full px-1 text-[10px] font-bold leading-none ${
+                  active ? 'bg-white text-brand-700' : 'bg-gold-500 text-white'
+                }`}
+                aria-label={`${openOrders} order${openOrders === 1 ? '' : 's'} to fulfil`}
+              >
+                {openOrders > 99 ? '99+' : openOrders}
+              </span>
+            )}
           </Link>
         );
       })}
