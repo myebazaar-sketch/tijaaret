@@ -11,7 +11,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
 import {
   FREE_DELIVERY_THRESHOLD,
   useCart,
@@ -39,30 +38,20 @@ export function CartView() {
     updateQty,
     removeFromCart,
     setDeliveryMethod,
-    syncCart,
+    syncing,
+    lastSync,
   } = useCart();
 
-  // The cart lives in localStorage, so it can be minutes (or days) old. Refresh
-  // it once per mount: a seller may have changed the price, the selling type or
-  // the local delivery charge since the item was added.
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const didSync = useRef(false);
-
-  useEffect(() => {
-    if (!ready || didSync.current || items.length === 0) return;
-    didSync.current = true;
-
-    void syncCart().then((result) => {
-      if (!result) return;
-      if (result.removed > 0) {
-        setSyncNotice(
-          `${result.removed} item${result.removed === 1 ? '' : 's'} removed — no longer available from the store.`,
-        );
-      } else if (result.updated > 0) {
-        setSyncNotice('Prices and delivery options updated from the store.');
-      }
-    });
-  }, [ready, items.length, syncCart]);
+  // The cart lives in localStorage, so it can be minutes (or days) old. The
+  // provider re-reads every row once per page load; this notice tells the buyer
+  // when a seller's change actually reached them.
+  const syncNotice = !syncing && lastSync
+    ? lastSync.removed > 0
+      ? `${lastSync.removed} item${lastSync.removed === 1 ? '' : 's'} removed — no longer available from the store.`
+      : lastSync.updated > 0
+        ? 'Prices and delivery options updated from the store.'
+        : null
+    : null;
 
   const undeliverable = groups.filter((group) => !group.deliverable);
 
@@ -75,7 +64,9 @@ export function CartView() {
     }, null);
 
   /* ------------------------------ Loading ------------------------------- */
-  if (!ready) {
+  // Hold the skeleton until the rows have been re-checked, so a seller's new
+  // delivery rule is never shown as the old one and then corrected.
+  if (!ready || (syncing && items.length > 0)) {
     return (
       <div>
         <div className="h-8 w-48 animate-pulse rounded bg-stone-100" aria-hidden />

@@ -35,7 +35,7 @@ import {
   type CartProductInput,
   type DeliveryMethod,
 } from '@/lib/cart';
-import { getCartFacts } from '@/lib/actions/cart';
+import { getCartFacts, type CartFact } from '@/lib/actions/cart';
 
 /* -------------------------------------------------------------------------- */
 /*  Public contract                                                          */
@@ -73,6 +73,10 @@ interface CartContextValue {
   /** Explicit per-store choices only — `groups[].method` has the resolved value. */
   deliveryMethods: Record<string, DeliveryMethod>;
   setDeliveryMethod: (sellerId: string, method: DeliveryMethod) => void;
+  /** True while the cart rows are being re-checked against the database. */
+  syncing: boolean;
+  /** What the last refresh changed, or null when nothing changed yet. */
+  lastSync: CartSyncResult | null;
   /**
    * Re-reads every cart row from the database and patches the snapshot.
    * Call it when a page mounts (cart / checkout) so a seller changing prices,
@@ -195,6 +199,30 @@ function cartFactsChanged(a: CartItem, b: CartItem): boolean {
   );
 }
 
+/**
+ * Applies the database's answer to one cart row — keeping only what belongs to
+ * the buyer (id, slug, qty).
+ */
+function patchWithFact(item: CartItem, fact: CartFact): CartItem {
+  return {
+    ...item,
+    name: fact.name,
+    price: fact.price,
+    mrp: fact.mrp,
+    images: fact.images.length ? fact.images : item.images,
+    image: fact.images[0] ?? item.image,
+    stock: fact.stock,
+    seller_id: fact.seller_id,
+    store_name: fact.store_name,
+    selling_type: fact.selling_type,
+    local_city: fact.local_city,
+    local_delivery_type: fact.local_delivery_type,
+    local_delivery_charge: fact.local_delivery_charge,
+    // Stock may have dropped below what is in the cart.
+    qty: Math.min(item.qty, Math.max(1, fact.stock)),
+  };
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Context                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -205,19 +233,117 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [methods, setMethods] = useState<Record<string, DeliveryMethod>>({});
   const [ready, setReady] = useState(false);
+  /** True while the cart is being re-checked against the database. */
+  const [syncing, setSyncing] = useState(true);
+  /** What the last refresh changed — drives the "prices updated" notice. */
+  const [lastSync, setLastSync] = useState<CartSyncResult | null>(null);
 
-  // Mirror of `items` for callbacks that must not be re-created on every edit.
+  /*
+   * Latest committed cart, readable from callbacks.
+   *
+   * Assigned during render ON PURPOSE: React runs a child's effects BEFORE the
+   * parent's effects, so an effect-based mirror is still one commit behind when
+   * the cart page asks for a refresh — the refresh then reads an empty cart and
+   * silently does nothing.
+   */
   const itemsRef = useRef<CartItem[]>([]);
-  useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
+  itemsRef.current = items;
 
-  /* ---- hydrate from localStorage once, on mount ------------------------- */
+  const persistItems = useCallback((next: CartItem[]) => {
+    try {
+      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Quota or private-mode failures must never break the UI.
+    }
+  }, []);
+
+  /**
+   * Re-checks cart rows against the database and merges the answer in.
+   *
+   * The list is passed in explicitly so this never depends on render timing.
+   */
+  const refreshFromServer = useCallback(
+    async (list: CartItem[]): Promise<CartSyncResult | null> => {
+      const ids = [...new Set(list.map((item) => item.product_id || item.id))];
+      if (!ids.length) return null;
+
+      setSyncing(true);
+
+      let result: Awaited<ReturnType<typeof getCartFacts>>;
+      try {
+        result = await getCartFacts(ids);
+      } catch {
+        // Offline or the action failed: keep the snapshot, never break the page.
+        setSyncing(false);
+        return null;
+      }
+      if (!result.ok) {
+        setSyncing(false);
+        return null;
+      }
+
+      const facts = new Map(result.data.map((fact) => [fact.id, fact]));
+      const requested = new Set(ids);
+
+      // Counted from the request snapshot — pure, so React may re-run it.
+      let updated = 0;
+      let removed = 0;
+      for (const item of list) {
+        const fact = facts.get(item.product_id || item.id);
+        if (!fact || !fact.available) {
+          removed += 1;
+        } else if (cartFactsChanged(item, patchWithFact(item, fact))) {
+          updated += 1;
+        }
+      }
+
+      if (updated > 0 || removed > 0) {
+        // Merge against the newest state: anything added while the request was
+        // in flight is not in `requested` and is simply left alone.
+        const merged = itemsRef.current.flatMap((item): CartItem[] => {
+          const id = item.product_id || item.id;
+          if (!requested.has(id)) return [item];
+
+          const fact = facts.get(id);
+          // Gone, paused, unapproved or sold out — must not reach checkout.
+          if (!fact || !fact.available) return [];
+
+          return [patchWithFact(item, fact)];
+        });
+
+        itemsRef.current = merged;
+        setItems(merged);
+        // Persist immediately: a reload one second later must not resurrect the
+        // stale snapshot we just replaced.
+        persistItems(merged);
+      }
+
+      const summary = { updated, removed };
+      setLastSync(summary);
+      setSyncing(false);
+      return summary;
+    },
+    [persistItems],
+  );
+
+  const syncCart = useCallback(
+    () => refreshFromServer(itemsRef.current),
+    [refreshFromServer],
+  );
+
+  /* ---- hydrate from localStorage once, then refresh it from the database -- */
   useEffect(() => {
-    setItems(parseStoredCart(window.localStorage.getItem(CART_STORAGE_KEY)));
+    const stored = parseStoredCart(window.localStorage.getItem(CART_STORAGE_KEY));
+    setItems(stored);
     setMethods(parseStoredMethods(window.localStorage.getItem(DELIVERY_METHOD_STORAGE_KEY)));
     setReady(true);
-  }, []);
+
+    // Refresh from the exact list we just read, immediately. A seller may have
+    // changed the price, the selling type or the local delivery charge since
+    // the item was added, and a stale snapshot breaks checkout.
+    if (stored.length === 0) setSyncing(false);
+    else void refreshFromServer(stored);
+  }, [refreshFromServer]);
 
   /* ---- persist on every change (only after hydration) ------------------- */
   useEffect(() => {
@@ -244,70 +370,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const setDeliveryMethod = useCallback((sellerId: string, method: DeliveryMethod) => {
     if (!sellerId) return;
     setMethods((current) => ({ ...current, [sellerId]: method }));
-  }, []);
-
-  /**
-   * The cart is a snapshot, so it has to be re-checked against the database.
-   * Without this, a seller switching a listing to "Local Only" (or changing the
-   * local delivery charge) leaves the buyer looking at the old ₹49 standard
-   * price and the order is rejected at checkout.
-   */
-  const syncCart = useCallback(async (): Promise<CartSyncResult | null> => {
-    const current = itemsRef.current;
-    if (current.length === 0) return null;
-
-    const ids = [...new Set(current.map((item) => item.product_id || item.id))];
-
-    let result: Awaited<ReturnType<typeof getCartFacts>>;
-    try {
-      result = await getCartFacts(ids);
-    } catch {
-      // Offline or the action failed: keep the snapshot, never break the page.
-      return null;
-    }
-    if (!result.ok) return null;
-
-    const facts = new Map(result.data.map((fact) => [fact.id, fact]));
-    let updated = 0;
-    let removed = 0;
-
-    const next = current.flatMap((item): CartItem[] => {
-      const fact = facts.get(item.product_id || item.id);
-
-      // Gone, paused, unapproved or sold out — it must not reach checkout.
-      if (!fact || !fact.available) {
-        removed += 1;
-        return [];
-      }
-
-      const patched: CartItem = {
-        ...item,
-        name: fact.name,
-        price: fact.price,
-        mrp: fact.mrp,
-        images: fact.images.length ? fact.images : item.images,
-        image: fact.images[0] ?? item.image,
-        stock: fact.stock,
-        seller_id: fact.seller_id,
-        store_name: fact.store_name,
-        selling_type: fact.selling_type,
-        local_city: fact.local_city,
-        local_delivery_type: fact.local_delivery_type,
-        local_delivery_charge: fact.local_delivery_charge,
-        // Stock may have dropped below what is in the cart.
-        qty: Math.min(item.qty, Math.max(1, fact.stock)),
-      };
-
-      if (patched.qty !== item.qty || cartFactsChanged(item, patched)) updated += 1;
-      return [patched];
-    });
-
-    if (updated > 0 || removed > 0) {
-      itemsRef.current = next;
-      setItems(next);
-    }
-
-    return { updated, removed };
   }, []);
 
   const addToCart = useCallback((product: CartProductInput, qty = 1) => {
@@ -405,6 +467,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       grandTotal: subtotal + deliveryFee,
       deliveryMethods: methods,
       setDeliveryMethod,
+      syncing,
+      lastSync,
       syncCart,
       addToCart,
       removeFromCart,
@@ -415,6 +479,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     items,
     methods,
     ready,
+    syncing,
+    lastSync,
     setDeliveryMethod,
     syncCart,
     addToCart,

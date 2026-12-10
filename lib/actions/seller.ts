@@ -83,6 +83,21 @@ function firstIssue(error: z.ZodError): { message: string; fieldErrors: Record<s
   return { message: error.issues[0]?.message ?? 'Please check the form.', fieldErrors };
 }
 
+/**
+ * Public pages are ISR-cached — the product page for 15 minutes. Without this,
+ * a seller who changes the price, the selling type or the local delivery charge
+ * keeps showing buyers the OLD data, and the cart is filled with a stale
+ * snapshot that checkout then rejects.
+ */
+function revalidateProductSurfaces(): void {
+  revalidatePath('/');
+  revalidatePath('/search');
+  revalidatePath('/category/[slug]', 'page');
+  revalidatePath('/city/[city]', 'page');
+  revalidatePath('/seller/[store_slug]', 'page');
+  revalidatePath('/product/[slug]', 'page');
+}
+
 /* -------------------------------------------------------------------------- */
 /*  1. Store registration                                                     */
 /* -------------------------------------------------------------------------- */
@@ -397,6 +412,7 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
 
     revalidatePath('/seller/dashboard/products');
     revalidatePath(`/seller/dashboard/products/${data.id}/edit`);
+    revalidateProductSurfaces();
     return { ok: true, data: { id: data.id } };
   }
 
@@ -417,6 +433,7 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
 
   revalidatePath('/seller/dashboard/products');
   revalidatePath('/seller/dashboard');
+  revalidateProductSurfaces();
   return { ok: true, data: { id: (inserted as { id: string }).id } };
 }
 
@@ -439,6 +456,7 @@ export async function toggleProductActive(
   if (error) return { ok: false, error: error.message };
 
   revalidatePath('/seller/dashboard/products');
+  revalidateProductSurfaces();
   return { ok: true, data: null };
 }
 
@@ -467,5 +485,6 @@ export async function deleteProduct(productId: string): Promise<ActionResult<nul
   }
 
   revalidatePath('/seller/dashboard/products');
+  revalidateProductSurfaces();
   return { ok: true, data: null };
 }

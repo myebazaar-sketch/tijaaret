@@ -7,7 +7,7 @@
  * never a fresh local state. Empty cart => redirect back to /cart.
  */
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
@@ -41,7 +41,7 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
     grandTotal,
     clearCart,
     setDeliveryMethod,
-    syncCart,
+    syncing,
   } = useCart();
 
   const [form, setForm] = useState<AddressForm>({
@@ -57,26 +57,8 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [placed, setPlaced] = useState(false);
-  // Delivery rules must be current before money is calculated server-side.
-  const [syncing, setSyncing] = useState(true);
-  const didSync = useRef(false);
 
   const undeliverable = groups.filter((group) => !group.deliverable);
-
-  /* Re-price the cart from the database before anything is submitted: a seller
-     may have changed the local delivery charge or turned the listing local-only
-     since the item was added, and ordering with a stale method is rejected. */
-  useEffect(() => {
-    if (!ready || didSync.current) return;
-    didSync.current = true;
-
-    if (items.length === 0) {
-      setSyncing(false);
-      return;
-    }
-
-    void syncCart().finally(() => setSyncing(false));
-  }, [ready, items.length, syncCart]);
 
   /* Empty cart (including a direct visit to /checkout) => back to the cart.
      Skipped once the order is placed, so it cannot race `/orders`. */
@@ -127,12 +109,12 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
     }
   };
 
-  if (!ready) {
+  if (!ready || (syncing && items.length > 0)) {
     return (
       <div className="mx-auto max-w-3xl">
         <div className="h-8 w-40 animate-pulse rounded bg-stone-100" aria-hidden />
         <div className="mt-6 h-64 animate-pulse rounded-xl bg-stone-100" aria-hidden />
-        <p className="sr-only">Loading checkout…</p>
+        <p className="sr-only">Checking prices and delivery options…</p>
       </div>
     );
   }
