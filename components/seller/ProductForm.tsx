@@ -95,15 +95,10 @@ export function ProductForm({
     product?.local_delivery_type ?? '',
   );
   const [localRadius, setLocalRadius] = useState<LocalRadius | ''>(product?.local_radius ?? '');
-  // 0 is a meaningful value (free local delivery), so keep the raw string.
-  const [localDeliveryCharge, setLocalDeliveryCharge] = useState(
-    product ? String(Number(product.local_delivery_charge ?? 0)) : '0',
-  );
-
-  // ----------------------------- Shipping ----------------------------------
-  // Charged once per product on an All India order. 0 = free shipping.
-  const [shippingCharge, setShippingCharge] = useState(
-    product ? String(Number(product.shipping_charge ?? 0)) : '0',
+  // ONE delivery price for the listing. 0 is meaningful (free), so keep the raw
+  // string. Global = shipping, Local = seller delivery; pickup is always free.
+  const [deliveryCharge, setDeliveryCharge] = useState(
+    product ? String(Number(product.delivery_charge ?? 0)) : '0',
   );
   // "Show only my city publicly" is the privacy-first default, so it maps to
   // show_address_publicly = false.
@@ -198,8 +193,7 @@ export function ProductForm({
           localPhone: localEnabled ? localPhone : '',
           localDeliveryType: localEnabled ? localDeliveryType || null : null,
           localRadius: localEnabled ? localRadius || null : null,
-          localDeliveryCharge: localEnabled ? Number(localDeliveryCharge) || 0 : 0,
-          shippingCharge: Number(shippingCharge) || 0,
+          deliveryCharge: Number(deliveryCharge) || 0,
           showAddressPublicly: localEnabled ? !hideAddressUntilOrder : false,
         });
 
@@ -662,32 +656,6 @@ export function ProductForm({
                 </div>
 
                 <div>
-                  <label htmlFor="localDeliveryCharge" className="label">
-                    Local Delivery Charge (₹)
-                  </label>
-                  <input
-                    id="localDeliveryCharge"
-                    type="number"
-                    min={0}
-                    step="1"
-                    inputMode="numeric"
-                    value={localDeliveryCharge}
-                    onChange={(event) => setLocalDeliveryCharge(event.target.value)}
-                    className="input"
-                    placeholder="0"
-                    disabled={!localEnabled}
-                  />
-                  <p className="mt-1 text-xs text-ink-mute">
-                    {Number(localDeliveryCharge) > 0
-                      ? `Buyers in ${localCity || 'your city'} pay ${formatPrice(
-                          Number(localDeliveryCharge),
-                        )} for seller delivery.`
-                      : 'FREE for local buyers. Pickup from your shop is always free.'}
-                  </p>
-                  {err('localDeliveryCharge')}
-                </div>
-
-                <div>
                   <label htmlFor="localRadius" className="label">
                     Delivery Radius
                   </label>
@@ -783,28 +751,30 @@ export function ProductForm({
             </div>
 
             <div>
-              <label htmlFor="shippingCharge" className="label">
-                Shipping charge (₹)
+              <label htmlFor="deliveryCharge" className="label">
+                Delivery charge (₹)
               </label>
               <input
-                id="shippingCharge"
+                id="deliveryCharge"
                 type="number"
                 min={0}
                 step="1"
                 inputMode="numeric"
-                value={shippingCharge}
-                onChange={(event) => setShippingCharge(event.target.value)}
+                value={deliveryCharge}
+                onChange={(event) => setDeliveryCharge(event.target.value)}
                 className="input"
                 placeholder="0"
               />
               <p className="mt-1 text-xs text-ink-mute">
-                {Number(shippingCharge) > 0
-                  ? `Buyers pay ${formatPrice(
-                      Number(shippingCharge),
-                    )} to ship this product. Charged once per product, not per unit.`
-                  : 'Free shipping on this product. Local pickup is always free.'}
+                {Number(deliveryCharge) > 0
+                  ? localEnabled
+                    ? `Buyers in ${localCity || 'your city'} pay ${formatPrice(Number(deliveryCharge))} for seller delivery. Pickup from your shop is always free.`
+                    : `Buyers pay ${formatPrice(Number(deliveryCharge))} to ship this product. Charged once per product, not per unit.`
+                  : localEnabled
+                    ? 'Free seller delivery in your city. Pickup from your shop is always free.'
+                    : 'Free shipping on this product.'}
               </p>
-              {err('shippingCharge')}
+              {err('deliveryCharge')}
             </div>
 
             <div>

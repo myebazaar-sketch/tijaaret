@@ -15,11 +15,10 @@ export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 export type VegStatus = 'veg' | 'non_veg' | 'na';
 
 /**
- * Where a listing can be bought.
- * `all_india` ships anywhere; `local_only` is restricted to the seller's city;
- * `both` ships anywhere *and* offers pickup / local delivery.
+ * Where a listing can be bought. Two modes only, on purpose.
+ * `all_india` = Global (ships anywhere); `local_only` = Local (seller's city).
  */
-export type SellingType = 'all_india' | 'local_only' | 'both';
+export type SellingType = 'all_india' | 'local_only';
 
 /** How a local buyer receives a local order. */
 export type LocalDeliveryType = 'pickup_only' | 'seller_delivery' | 'both';
@@ -125,10 +124,8 @@ export interface Product {
   local_phone: string | null;
   local_delivery_type: LocalDeliveryType | null;
   local_radius: LocalRadius | null;
-  /** Seller's own charge for local delivery, in rupees. 0 = FREE. */
-  local_delivery_charge: number;
-  /** Seller's shipping charge for an All India order, in rupees. 0 = FREE. */
-  shipping_charge: number;
+  /** The one delivery price for this listing. 0 = free. */
+  delivery_charge: number;
   /**
    * Seller consent to reveal the pickup point to signed-out shoppers (still
    * delivered by a Server Action, never in page HTML). Default false = city
@@ -271,10 +268,8 @@ export interface ProductInput {
   localPhone: string;
   localDeliveryType: LocalDeliveryType | null;
   localRadius: LocalRadius | null;
-  /** Rupees charged to the buyer for seller delivery. 0 = FREE. */
-  localDeliveryCharge: number;
-  /** Rupees charged to ship this product. 0 = free shipping. */
-  shippingCharge: number;
+  /** The one delivery price for this listing. 0 = free. */
+  deliveryCharge: number;
   showAddressPublicly: boolean;
 }
 

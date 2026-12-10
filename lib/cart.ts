@@ -36,10 +36,8 @@ export interface CartItem {
   selling_type: SellingType;
   local_city: string | null;
   local_delivery_type: LocalDeliveryType | null;
-  /** Seller's charge for local delivery, in rupees. 0 = FREE. */
-  local_delivery_charge: number;
-  /** Seller's shipping charge for an All India order, in rupees. 0 = FREE. */
-  shipping_charge: number;
+  /** The one delivery price for this listing. 0 = FREE. */
+  delivery_charge: number;
 }
 
 /** What a product page hands to `addToCart()`. */
@@ -56,8 +54,8 @@ export interface CartProductInput {
   sellingType?: SellingType;
   localCity?: string | null;
   localDeliveryType?: LocalDeliveryType | null;
-  localDeliveryCharge?: number | string | null;
-  shippingCharge?: number | string | null;
+  /** The one delivery price for this listing. 0 = FREE. */
+  deliveryCharge?: number | string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -71,8 +69,7 @@ export interface DeliverySource {
   selling_type: SellingType;
   local_city: string | null;
   local_delivery_type: LocalDeliveryType | null;
-  local_delivery_charge: number | string | null;
-  shipping_charge: number | string | null;
+  delivery_charge: number | string | null;
 }
 
 /** Which delivery methods one seller's items allow. */
@@ -108,13 +105,12 @@ function effectiveLocalType(item: DeliverySource): 'pickup' | 'delivery' | 'both
   const stored = LOCAL_DELIVERY_TYPES[item.local_delivery_type ?? ''];
   if (stored) return stored;
   if (item.selling_type === 'all_india') return null;
-  return (Number(item.local_delivery_charge) || 0) > 0 ? 'both' : 'pickup';
+  return (Number(item.delivery_charge) || 0) > 0 ? 'both' : 'pickup';
 }
 
 /**
- * Local pickup / seller delivery are offered only for listings that can be
- * bought locally (`local_only` or `both`) whose seller accepts that method.
- * Standard shipping is offered unless an item is `local_only`.
+ * A Global listing ships: one option. A Local listing can be collected (always
+ * free) and, if the seller delivers, delivered for the listing's one charge.
  */
 export function deliveryOptionsFor(items: DeliverySource[]): GroupDeliveryOptions {
   const local = items.filter((item) => item.selling_type !== 'all_india');
@@ -131,22 +127,21 @@ export function deliveryOptionsFor(items: DeliverySource[]): GroupDeliveryOption
   const city =
     local.map((item) => item.local_city?.trim() ?? '').find((value) => value !== '') ?? null;
 
-  // One store, one charge: take the highest so a mixed group is never undercharged.
+  // Local delivery: one store, one charge — the highest, so a mixed group is
+  // never undercharged.
   const charge = local.reduce(
-    (max, item) => Math.max(max, Number(item.local_delivery_charge) || 0),
+    (max, item) => Math.max(max, Number(item.delivery_charge) || 0),
     0,
   );
 
-  // Shipping is the SELLER's price, set per listing: the group pays the sum of
-  // each product's own charge (once per product, not per unit).
+  // Shipping: the same price, charged once per product (not per unit).
   const seen = new Set<string>();
   let shipping = 0;
   for (const item of items) {
-    // One charge per product, however many units of it are in the cart.
     const key = item.product_id ?? item.id ?? `row-${seen.size}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    shipping += Math.max(0, Number(item.shipping_charge) || 0);
+    shipping += Math.max(0, Number(item.delivery_charge) || 0);
   }
 
   return {

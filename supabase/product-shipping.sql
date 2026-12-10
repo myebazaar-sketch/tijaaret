@@ -1,4 +1,10 @@
 -- ===========================================================================
+--  SUPERSEDED — do not run this file.
+--  Use `supabase/simple-delivery.sql` instead: it adds the single
+--  `products.delivery_charge` column that replaced both old charges.
+-- ===========================================================================
+--
+-- ===========================================================================
 --  Tijaaret — Per-product shipping charge
 -- ===========================================================================
 --  HOW TO RUN

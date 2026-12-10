@@ -102,10 +102,9 @@ export default async function SellerProductsPage() {
                             {product.name}
                           </Link>
                           <span className="block text-xs text-ink-mute">/{product.slug}</span>
-                          {product.selling_type !== 'all_india' && (
+                          {product.selling_type === 'local_only' && (
                             <span className="badge mt-1 bg-brand-50 text-brand-800">
-                              {product.selling_type === 'local_only' ? 'Local only' : 'Local + India'}
-                              {product.local_city ? ` · ${product.local_city}` : ''}
+                              Local{product.local_city ? ` · ${product.local_city}` : ''}
                             </span>
                           )}
                         </span>

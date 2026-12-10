@@ -73,7 +73,7 @@ export async function getLocalPickupDetails(productId: string): Promise<LocalDet
   const product = data as
     | {
         id: string;
-        selling_type: 'all_india' | 'local_only' | 'both';
+        selling_type: 'all_india' | 'local_only';
         local_city: string | null;
         local_address: string | null;
         local_phone: string | null;

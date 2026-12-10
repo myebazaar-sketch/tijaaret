@@ -22,7 +22,7 @@ const PRODUCT_WITH_RELATIONS = `
   price, mrp, stock, images, attributes,
   is_halal, is_veg, is_alcohol_free, certification_note,
   selling_type, local_city, local_delivery_type, local_radius, show_address_publicly,
-  local_delivery_charge, shipping_charge,
+  delivery_charge,
   approval_status, rejection_note, is_approved, is_active, created_at, updated_at,
   seller:sellers!products_seller_id_fkey ( id, store_name, store_slug, logo, city, state ),
   category:categories!products_category_id_fkey ( id, name, slug )
@@ -34,7 +34,7 @@ const PRODUCT_SELLER_COLUMNS = `
   price, mrp, stock, images, attributes,
   is_halal, is_veg, is_alcohol_free, certification_note,
   selling_type, local_city, local_address, local_phone, local_delivery_type,
-  local_radius, local_delivery_charge, shipping_charge, show_address_publicly,
+  local_radius, delivery_charge, show_address_publicly,
   approval_status, rejection_note, is_approved, is_active, created_at, updated_at,
   category:categories!products_category_id_fkey ( id, name, slug )
 `;
@@ -47,7 +47,7 @@ export interface ListProductsOptions {
   limit?: number;
   offset?: number;
   sort?: ProductSort;
-  /** When set, only local listings in this city (selling_type local_only/both). */
+  /** When set, only local listings in this city (selling_type local_only). */
   localCity?: string | null;
 }
 
@@ -80,7 +80,7 @@ export async function listProducts({
   if (localCity) {
     const filter = cityOrFilter(localCity);
     if (filter) {
-      query = query.in('selling_type', ['local_only', 'both']).or(filter);
+      query = query.eq('selling_type', 'local_only').or(filter);
     }
   }
 
@@ -160,7 +160,7 @@ export async function searchProducts(
   if (localCity) {
     const filter = cityOrFilter(localCity);
     if (filter) {
-      query = query.in('selling_type', ['local_only', 'both']).or(filter);
+      query = query.eq('selling_type', 'local_only').or(filter);
     }
   }
 
@@ -193,7 +193,7 @@ export async function listLocalProducts(
     .select(PRODUCT_WITH_RELATIONS)
     .eq('is_approved', true)
     .eq('is_active', true)
-    .in('selling_type', ['local_only', 'both'])
+    .eq('selling_type', 'local_only')
     .or(filter)
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -216,7 +216,7 @@ export async function getLocalCities(limit = 500): Promise<string[]> {
     .select('local_city')
     .eq('is_approved', true)
     .eq('is_active', true)
-    .in('selling_type', ['local_only', 'both'])
+    .eq('selling_type', 'local_only')
     .not('local_city', 'is', null)
     .limit(limit);
 

@@ -13,7 +13,7 @@
 --               (but never a product's local_address / local_phone)
 --
 --  LOCAL SELLING
---    products.selling_type: all_india | local_only | both
+--    products.selling_type: all_india | local_only
 --    sellers.default_selling_type pre-fills the seller's new listings.
 -- ===========================================================================
 
@@ -90,7 +90,7 @@ create table if not exists public.sellers (
   -- Default "where do I sell?" applied to every new listing.
   default_selling_type  text not null default 'all_india'
               constraint sellers_default_selling_type_check
-              check (default_selling_type in ('all_india', 'local_only', 'both')),
+              check (default_selling_type in ('all_india', 'local_only')),
   default_city          text,
   default_local_address text,
   created_at  timestamptz not null default now(),
@@ -145,7 +145,7 @@ create table if not exists public.products (
   -- the anon role (see "Column-level privileges" at the end of this file).
   selling_type          text not null default 'all_india'
                         constraint products_selling_type_check
-                        check (selling_type in ('all_india', 'local_only', 'both')),
+                        check (selling_type in ('all_india', 'local_only')),
   local_city            text,
   local_address         text,
   local_phone           text,
@@ -157,15 +157,12 @@ create table if not exists public.products (
                         constraint products_local_radius_check
                         check (local_radius is null
                                or local_radius in ('5km', '10km', '25km', 'city_only')),
-  -- Seller's own charge for local delivery. 0 = FREE for the buyer.
-  local_delivery_charge numeric(10,2) not null default 0
-                        constraint products_local_delivery_charge_check
-                        check (local_delivery_charge >= 0),
-  -- Seller's shipping charge for an All India order. 0 = free shipping.
-  -- Charged once per product in a store's part of the cart.
-  shipping_charge     numeric(10,2) not null default 0
-                      constraint products_shipping_charge_check
-                      check (shipping_charge >= 0),
+  -- The ONE delivery price for this listing. 0 = free.
+  --   Global listing -> shipping charge (once per product in a store's cart)
+  --   Local listing  -> seller delivery charge (pickup from the shop is ₹0)
+  delivery_charge     numeric(10,2) not null default 0
+                      constraint products_delivery_charge_check
+                      check (delivery_charge >= 0),
   show_address_publicly boolean not null default false,
   approval_status     text not null default 'pending'
                       constraint products_approval_status_check
@@ -927,7 +924,7 @@ grant select (
   approval_status, rejection_note, is_approved, is_active,
   created_at, updated_at,
   selling_type, local_city, local_delivery_type, local_radius,
-  local_delivery_charge, shipping_charge, show_address_publicly
+  delivery_charge, show_address_publicly
 ) on table public.products to anon;
 
 -- Same treatment for the store's default pickup address.

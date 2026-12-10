@@ -33,7 +33,7 @@ export function AddToCartButtons({ product, stock, buyNowBlocked = false }: AddT
   const disabled = stock <= 0;
   const max = Math.max(stock, 1);
   const clamp = (value: number) => Math.min(Math.max(value, 1), max);
-  const shipping = Math.max(0, Number(product.shippingCharge) || 0);
+  const shipping = Math.max(0, Number(product.deliveryCharge) || 0);
 
   useEffect(() => {
     return () => {

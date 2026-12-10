@@ -210,8 +210,7 @@ export default async function ProductPage({ params }: PageProps) {
                 sellingType: product.selling_type,
                 localCity: product.local_city,
                 localDeliveryType: product.local_delivery_type,
-                localDeliveryCharge: Number(product.local_delivery_charge ?? 0),
-                shippingCharge: Number(product.shipping_charge ?? 0),
+                deliveryCharge: Number(product.delivery_charge ?? 0),
               }}
             />
 

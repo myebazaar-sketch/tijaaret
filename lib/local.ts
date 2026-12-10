@@ -130,24 +130,19 @@ export const SELLING_TYPE_OPTIONS: {
 }[] = [
   {
     value: 'all_india',
-    label: 'All India',
+    label: 'Global',
     description: 'Ship anywhere in India',
   },
   {
     value: 'local_only',
-    label: 'Local Only',
+    label: 'Local',
     description: 'Only buyers in my city can buy',
-  },
-  {
-    value: 'both',
-    label: 'Both',
-    description: 'All India + Local Pickup / Local Delivery also available',
   },
 ];
 
-/** Sellers who choose local delivery must supply these fields. */
+/** Sellers who choose local selling must supply these fields. */
 export function needsLocalDetails(sellingType: SellingType): boolean {
-  return sellingType === 'local_only' || sellingType === 'both';
+  return sellingType === 'local_only';
 }
 
 /* -------------------------------------------------------------------------- */

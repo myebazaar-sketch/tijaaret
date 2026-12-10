@@ -33,6 +33,7 @@ import {
   type DeliveryMethod,
 } from '@/lib/cart';
 import { getCartFacts, type CartFact } from '@/lib/actions/cart';
+import type { SellingType } from '@/lib/types';
 
 /* -------------------------------------------------------------------------- */
 /*  Public contract                                                          */
@@ -108,10 +109,7 @@ function parseStoredCart(raw: string | null): CartItem[] {
         : [];
 
       // Cart rows written before local delivery existed were all shipping-only.
-      const sellingType =
-        row.selling_type === 'local_only' || row.selling_type === 'both'
-          ? row.selling_type
-          : 'all_india';
+      const sellingType: SellingType = row.selling_type === 'local_only' ? 'local_only' : 'all_india';
       const deliveryType =
         row.local_delivery_type === 'pickup_only' ||
         row.local_delivery_type === 'seller_delivery' ||
@@ -137,12 +135,8 @@ function parseStoredCart(raw: string | null): CartItem[] {
           selling_type: sellingType,
           local_city: typeof row.local_city === 'string' ? row.local_city : null,
           local_delivery_type: deliveryType,
-          local_delivery_charge: Number.isFinite(Number(row.local_delivery_charge))
-            ? Math.max(0, Number(row.local_delivery_charge))
-            : 0,
-          // Carts written before sellers priced shipping default to free.
-          shipping_charge: Number.isFinite(Number(row.shipping_charge))
-            ? Math.max(0, Number(row.shipping_charge))
+          delivery_charge: Number.isFinite(Number(row.delivery_charge))
+            ? Math.max(0, Number(row.delivery_charge))
             : 0,
         },
       ];
@@ -188,8 +182,7 @@ function cartFactsChanged(a: CartItem, b: CartItem): boolean {
     a.selling_type !== b.selling_type ||
     a.local_city !== b.local_city ||
     a.local_delivery_type !== b.local_delivery_type ||
-    a.local_delivery_charge !== b.local_delivery_charge ||
-    a.shipping_charge !== b.shipping_charge ||
+    a.delivery_charge !== b.delivery_charge ||
     (a.images[0] ?? a.image) !== (b.images[0] ?? b.image)
   );
 }
@@ -212,8 +205,7 @@ function patchWithFact(item: CartItem, fact: CartFact): CartItem {
     selling_type: fact.selling_type,
     local_city: fact.local_city,
     local_delivery_type: fact.local_delivery_type,
-    local_delivery_charge: fact.local_delivery_charge,
-    shipping_charge: fact.shipping_charge,
+    delivery_charge: fact.delivery_charge,
     // Stock may have dropped below what is in the cart.
     qty: Math.min(item.qty, Math.max(1, fact.stock)),
   };
@@ -432,14 +424,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
         store_name: product.store_name,
         qty: Math.min(amount, cap),
         stock,
-        selling_type:
-          product.sellingType === 'local_only' || product.sellingType === 'both'
-            ? product.sellingType
-            : 'all_india',
+        selling_type: product.sellingType === 'local_only' ? 'local_only' : 'all_india',
         local_city: product.localCity?.trim() ? product.localCity.trim() : null,
         local_delivery_type: product.localDeliveryType ?? null,
-        local_delivery_charge: Math.max(0, Number(product.localDeliveryCharge) || 0),
-        shipping_charge: Math.max(0, Number(product.shippingCharge) || 0),
+        delivery_charge: Math.max(0, Number(product.deliveryCharge) || 0),
       };
 
       commit([...current, next]);

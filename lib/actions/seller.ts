@@ -204,7 +204,7 @@ const settingsSchema = storeSchema
     logo: z.string().trim().optional().default(''),
     banner: z.string().trim().optional().default(''),
     // Default "where do I sell?" for every new listing.
-    defaultSellingType: z.enum(['all_india', 'local_only', 'both']).optional().default('all_india'),
+    defaultSellingType: z.enum(['all_india', 'local_only']).optional().default('all_india'),
     defaultCity: z.string().trim().max(60).optional().default(''),
     defaultLocalAddress: z.string().trim().max(400).optional().default(''),
   });
@@ -287,7 +287,7 @@ const productSchema = z.object({
   certificationNote: z.string().trim().max(160).optional().default(''),
   isActive: z.boolean().optional().default(true),
   // ---------------------------- Local selling ----------------------------
-  sellingType: z.enum(['all_india', 'local_only', 'both']).optional().default('all_india'),
+  sellingType: z.enum(['all_india', 'local_only']).optional().default('all_india'),
   localCity: z.string().trim().max(60).optional().default(''),
   localAddress: z.string().trim().max(400).optional().default(''),
   localPhone: z.string().trim().max(20).optional().default(''),
@@ -297,18 +297,15 @@ const productSchema = z.object({
     .optional()
     .default(null),
   localRadius: z.enum(['5km', '10km', '25km', 'city_only']).nullable().optional().default(null),
-  /** Rupees charged for seller delivery; 0 means FREE. */
-  localDeliveryCharge: z.coerce
+  /**
+   * The ONE delivery price for this listing (0 = free).
+   *   Global -> what the buyer pays to ship it
+   *   Local  -> what the buyer pays for seller delivery (pickup is always ₹0)
+   */
+  deliveryCharge: z.coerce
     .number()
-    .min(0, 'Local delivery charge cannot be negative.')
-    .max(10000, 'Local delivery charge looks too high.')
-    .optional()
-    .default(0),
-  /** Rupees charged to ship this product; 0 means free shipping. */
-  shippingCharge: z.coerce
-    .number()
-    .min(0, 'Shipping charge cannot be negative.')
-    .max(10000, 'Shipping charge looks too high.')
+    .min(0, 'Delivery charge cannot be negative.')
+    .max(10000, 'Delivery charge looks too high.')
     .optional()
     .default(0),
   showAddressPublicly: z.boolean().optional().default(false),
@@ -381,9 +378,9 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     is_alcohol_free: data.isAlcoholFree,
     certification_note: data.certificationNote || null,
     is_active: data.isActive,
-    // Applies to every listing: All India orders pay this seller's shipping.
-    shipping_charge: data.shippingCharge,
-    // All India listings never carry local data — the form may have left stale
+    // One price, whichever way the buyer receives the parcel.
+    delivery_charge: data.deliveryCharge,
+    // Global listings never carry local data — the form may have left stale
     // values behind when the seller switched the radio back.
     ...(data.sellingType === 'all_india'
       ? {
@@ -393,7 +390,6 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
           local_phone: null,
           local_delivery_type: null,
           local_radius: null,
-          local_delivery_charge: 0,
           show_address_publicly: false,
         }
       : {
@@ -403,7 +399,6 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
           local_phone: data.localPhone,
           local_delivery_type: data.localDeliveryType,
           local_radius: data.localRadius,
-          local_delivery_charge: data.localDeliveryCharge,
           show_address_publicly: data.showAddressPublicly,
         }),
   };
