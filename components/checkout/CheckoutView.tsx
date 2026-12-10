@@ -7,7 +7,7 @@
  * never a fresh local state. Empty cart => redirect back to /cart.
  */
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
@@ -41,6 +41,7 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
     grandTotal,
     clearCart,
     setDeliveryMethod,
+    syncCart,
   } = useCart();
 
   const [form, setForm] = useState<AddressForm>({
@@ -56,6 +57,26 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [placed, setPlaced] = useState(false);
+  // Delivery rules must be current before money is calculated server-side.
+  const [syncing, setSyncing] = useState(true);
+  const didSync = useRef(false);
+
+  const undeliverable = groups.filter((group) => !group.deliverable);
+
+  /* Re-price the cart from the database before anything is submitted: a seller
+     may have changed the local delivery charge or turned the listing local-only
+     since the item was added, and ordering with a stale method is rejected. */
+  useEffect(() => {
+    if (!ready || didSync.current) return;
+    didSync.current = true;
+
+    if (items.length === 0) {
+      setSyncing(false);
+      return;
+    }
+
+    void syncCart().finally(() => setSyncing(false));
+  }, [ready, items.length, syncCart]);
 
   /* Empty cart (including a direct visit to /checkout) => back to the cart.
      Skipped once the order is placed, so it cannot race `/orders`. */
@@ -371,9 +392,24 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
             </p>
           )}
 
+          {undeliverable.length > 0 && (
+            <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+              {undeliverable.map((group) => group.storeName).join(', ')} cannot deliver these items
+              right now. Go back to your cart and remove them.
+            </p>
+          )}
+
           <div className="mt-6 flex flex-wrap items-center gap-3">
-            <button type="submit" disabled={submitting} className="btn-primary h-11 sm:px-10">
-              {submitting ? 'Placing order…' : `Place order · ${formatPrice(grandTotal)}`}
+            <button
+              type="submit"
+              disabled={submitting || syncing || undeliverable.length > 0}
+              className="btn-primary h-11 sm:px-10"
+            >
+              {submitting
+                ? 'Placing order…'
+                : syncing
+                  ? 'Checking delivery options…'
+                  : `Place order · ${formatPrice(grandTotal)}`}
             </button>
             <Link href="/cart" className="text-sm font-medium text-brand-700 hover:underline">
               Back to cart

@@ -11,6 +11,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import {
   FREE_DELIVERY_THRESHOLD,
   useCart,
@@ -38,7 +39,32 @@ export function CartView() {
     updateQty,
     removeFromCart,
     setDeliveryMethod,
+    syncCart,
   } = useCart();
+
+  // The cart lives in localStorage, so it can be minutes (or days) old. Refresh
+  // it once per mount: a seller may have changed the price, the selling type or
+  // the local delivery charge since the item was added.
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const didSync = useRef(false);
+
+  useEffect(() => {
+    if (!ready || didSync.current || items.length === 0) return;
+    didSync.current = true;
+
+    void syncCart().then((result) => {
+      if (!result) return;
+      if (result.removed > 0) {
+        setSyncNotice(
+          `${result.removed} item${result.removed === 1 ? '' : 's'} removed — no longer available from the store.`,
+        );
+      } else if (result.updated > 0) {
+        setSyncNotice('Prices and delivery options updated from the store.');
+      }
+    });
+  }, [ready, items.length, syncCart]);
+
+  const undeliverable = groups.filter((group) => !group.deliverable);
 
   const singleGroup = groups.length === 1 ? groups[0] : null;
   const standardGap = groups
@@ -94,6 +120,15 @@ export function CartView() {
           {cartCount} item{cartCount === 1 ? '' : 's'}
         </p>
       </div>
+
+      {syncNotice && (
+        <p
+          role="status"
+          className="mt-4 rounded-lg border border-gold-200 bg-gold-50 px-4 py-2 text-xs font-medium text-gold-900"
+        >
+          {syncNotice}
+        </p>
+      )}
 
       <div className="mt-6 grid items-start gap-8 lg:grid-cols-[1fr_22rem]">
         {/* ---------------------------- Items ---------------------------- */}
@@ -213,13 +248,20 @@ export function CartView() {
               </ul>
 
               <div className="border-t border-stone-200 bg-stone-50/60 px-4 py-3">
-                <DeliveryOptions
-                  options={group.options}
-                  subtotal={group.subtotal}
-                  method={group.method}
-                  onChange={(method) => setDeliveryMethod(group.sellerId, method)}
-                  idPrefix={`cart-delivery-${group.sellerId}`}
-                />
+                {group.deliverable ? (
+                  <DeliveryOptions
+                    options={group.options}
+                    subtotal={group.subtotal}
+                    method={group.method}
+                    onChange={(method) => setDeliveryMethod(group.sellerId, method)}
+                    idPrefix={`cart-delivery-${group.sellerId}`}
+                  />
+                ) : (
+                  <p className="text-xs font-medium text-red-700" role="alert">
+                    This store has no delivery option for these items right now. Remove them to
+                    continue.
+                  </p>
+                )}
               </div>
             </section>
           ))}
@@ -288,7 +330,7 @@ export function CartView() {
           <button
             type="button"
             onClick={() => router.push('/checkout')}
-            disabled={items.length === 0}
+            disabled={items.length === 0 || undeliverable.length > 0}
             className="btn-primary mt-4 w-full"
           >
             Proceed to Checkout

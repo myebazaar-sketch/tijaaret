@@ -103,6 +103,19 @@ const LOCAL_DELIVERY_TYPES: Record<string, 'pickup' | 'delivery' | 'both'> = {
 };
 
 /**
+ * A listing sold locally ALWAYS has at least one way to reach the buyer, even
+ * when the stored delivery type is missing (rows saved before that field was
+ * mandatory). A priced delivery means the seller does deliver; otherwise the
+ * only safe assumption is that the buyer collects from the shop.
+ */
+function effectiveLocalType(item: DeliverySource): 'pickup' | 'delivery' | 'both' | null {
+  const stored = LOCAL_DELIVERY_TYPES[item.local_delivery_type ?? ''];
+  if (stored) return stored;
+  if (item.selling_type === 'all_india') return null;
+  return (Number(item.local_delivery_charge) || 0) > 0 ? 'both' : 'pickup';
+}
+
+/**
  * Local pickup / seller delivery are offered only for listings that can be
  * bought locally (`local_only` or `both`) whose seller accepts that method.
  * Standard shipping is offered unless an item is `local_only`.
@@ -111,11 +124,11 @@ export function deliveryOptionsFor(items: DeliverySource[]): GroupDeliveryOption
   const local = items.filter((item) => item.selling_type !== 'all_india');
 
   const anyPickup = local.some((item) => {
-    const type = LOCAL_DELIVERY_TYPES[item.local_delivery_type ?? ''];
+    const type = effectiveLocalType(item);
     return type === 'pickup' || type === 'both';
   });
   const anyDelivery = local.some((item) => {
-    const type = LOCAL_DELIVERY_TYPES[item.local_delivery_type ?? ''];
+    const type = effectiveLocalType(item);
     return type === 'delivery' || type === 'both';
   });
 
@@ -147,6 +160,11 @@ export function isDeliveryMethodAvailable(
   return options.standard;
 }
 
+/** False only for data we cannot fulfil at all — the UI blocks checkout then. */
+export function hasDeliveryOption(options: GroupDeliveryOptions): boolean {
+  return options.pickup || options.localDelivery || options.standard;
+}
+
 /** Local delivery first (it is the seller's own promise), then free pickup. */
 export function defaultDeliveryMethod(options: GroupDeliveryOptions): DeliveryMethod {
   if (options.localDelivery) return 'local_delivery';
@@ -154,7 +172,10 @@ export function defaultDeliveryMethod(options: GroupDeliveryOptions): DeliveryMe
   return 'standard';
 }
 
-/** Honours the saved choice when it is still valid, otherwise falls back. */
+/**
+ * Honours the saved choice when it is still valid, otherwise falls back to a
+ * method this store really offers — never to one it does not.
+ */
 export function resolveDeliveryMethod(
   requested: DeliveryMethod | undefined,
   options: GroupDeliveryOptions,
@@ -185,6 +206,8 @@ export interface CartGroup {
   method: DeliveryMethod;
   deliveryCharge: number;
   total: number;
+  /** False when this store offers no usable delivery option at all. */
+  deliverable: boolean;
 }
 
 /** Groups by seller (insertion order preserved) and prices each delivery. */
@@ -213,16 +236,21 @@ export function summariseCart(
       method: 'standard',
       deliveryCharge: 0,
       total: 0,
+      deliverable: true,
     });
   }
 
   for (const group of map.values()) {
     const options = deliveryOptionsFor(group.items);
     const method = resolveDeliveryMethod(methods[group.sellerId], options);
-    const deliveryCharge = deliveryChargeFor(method, options, group.subtotal);
+    const deliverable = hasDeliveryOption(options);
+    const deliveryCharge = deliverable
+      ? deliveryChargeFor(method, options, group.subtotal)
+      : 0;
 
     group.options = options;
     group.method = method;
+    group.deliverable = deliverable;
     group.deliveryCharge = deliveryCharge;
     group.total = round2(group.subtotal + deliveryCharge);
   }

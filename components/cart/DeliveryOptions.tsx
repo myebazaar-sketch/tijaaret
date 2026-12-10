@@ -11,6 +11,7 @@
 import {
   DELIVERY_FEE,
   FREE_DELIVERY_THRESHOLD,
+  hasDeliveryOption,
   type DeliveryMethod,
   type GroupDeliveryOptions,
 } from '@/lib/cart';
@@ -89,6 +90,16 @@ export function DeliveryOptions({
 }: DeliveryOptionsProps) {
   const city = options.city ?? 'your city';
   const standardCharge = subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+
+  // Only reachable if the data itself is inconsistent — never show a price the
+  // server would refuse.
+  if (!hasDeliveryOption(options)) {
+    return (
+      <p className={`text-xs font-medium text-red-700 ${className}`.trim()} role="alert">
+        This store has no delivery option for these items right now.
+      </p>
+    );
+  }
 
   return (
     <fieldset className={className}>

@@ -19,6 +19,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -34,6 +35,7 @@ import {
   type CartProductInput,
   type DeliveryMethod,
 } from '@/lib/cart';
+import { getCartFacts } from '@/lib/actions/cart';
 
 /* -------------------------------------------------------------------------- */
 /*  Public contract                                                          */
@@ -49,6 +51,13 @@ export {
   summariseCart,
 };
 export type { CartGroup, CartItem, CartProductInput, DeliveryMethod };
+/** What `syncCart()` changed, so the page can tell the buyer. */
+export interface CartSyncResult {
+  /** Rows whose price, stock or delivery rules moved. */
+  updated: number;
+  /** Rows dropped because the listing is gone, paused or sold out. */
+  removed: number;
+}
 
 interface CartContextValue {
   items: CartItem[];
@@ -64,6 +73,13 @@ interface CartContextValue {
   /** Explicit per-store choices only — `groups[].method` has the resolved value. */
   deliveryMethods: Record<string, DeliveryMethod>;
   setDeliveryMethod: (sellerId: string, method: DeliveryMethod) => void;
+  /**
+   * Re-reads every cart row from the database and patches the snapshot.
+   * Call it when a page mounts (cart / checkout) so a seller changing prices,
+   * selling type or the local delivery charge can never leave the cart stale.
+   * Returns `null` when there is nothing to do or the refresh failed.
+   */
+  syncCart: () => Promise<CartSyncResult | null>;
   addToCart: (product: CartProductInput, qty?: number) => void;
   removeFromCart: (id: string) => void;
   updateQty: (id: string, qty: number) => void;
@@ -162,6 +178,23 @@ function parseStoredMethods(raw: string | null): Record<string, DeliveryMethod> 
   }
 }
 
+/** Compares the fields a server refresh can change. */
+function cartFactsChanged(a: CartItem, b: CartItem): boolean {
+  return (
+    a.name !== b.name ||
+    a.price !== b.price ||
+    a.mrp !== b.mrp ||
+    a.stock !== b.stock ||
+    a.seller_id !== b.seller_id ||
+    a.store_name !== b.store_name ||
+    a.selling_type !== b.selling_type ||
+    a.local_city !== b.local_city ||
+    a.local_delivery_type !== b.local_delivery_type ||
+    a.local_delivery_charge !== b.local_delivery_charge ||
+    (a.images[0] ?? a.image) !== (b.images[0] ?? b.image)
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Context                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -172,6 +205,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [methods, setMethods] = useState<Record<string, DeliveryMethod>>({});
   const [ready, setReady] = useState(false);
+
+  // Mirror of `items` for callbacks that must not be re-created on every edit.
+  const itemsRef = useRef<CartItem[]>([]);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   /* ---- hydrate from localStorage once, on mount ------------------------- */
   useEffect(() => {
@@ -205,6 +244,70 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const setDeliveryMethod = useCallback((sellerId: string, method: DeliveryMethod) => {
     if (!sellerId) return;
     setMethods((current) => ({ ...current, [sellerId]: method }));
+  }, []);
+
+  /**
+   * The cart is a snapshot, so it has to be re-checked against the database.
+   * Without this, a seller switching a listing to "Local Only" (or changing the
+   * local delivery charge) leaves the buyer looking at the old ₹49 standard
+   * price and the order is rejected at checkout.
+   */
+  const syncCart = useCallback(async (): Promise<CartSyncResult | null> => {
+    const current = itemsRef.current;
+    if (current.length === 0) return null;
+
+    const ids = [...new Set(current.map((item) => item.product_id || item.id))];
+
+    let result: Awaited<ReturnType<typeof getCartFacts>>;
+    try {
+      result = await getCartFacts(ids);
+    } catch {
+      // Offline or the action failed: keep the snapshot, never break the page.
+      return null;
+    }
+    if (!result.ok) return null;
+
+    const facts = new Map(result.data.map((fact) => [fact.id, fact]));
+    let updated = 0;
+    let removed = 0;
+
+    const next = current.flatMap((item): CartItem[] => {
+      const fact = facts.get(item.product_id || item.id);
+
+      // Gone, paused, unapproved or sold out — it must not reach checkout.
+      if (!fact || !fact.available) {
+        removed += 1;
+        return [];
+      }
+
+      const patched: CartItem = {
+        ...item,
+        name: fact.name,
+        price: fact.price,
+        mrp: fact.mrp,
+        images: fact.images.length ? fact.images : item.images,
+        image: fact.images[0] ?? item.image,
+        stock: fact.stock,
+        seller_id: fact.seller_id,
+        store_name: fact.store_name,
+        selling_type: fact.selling_type,
+        local_city: fact.local_city,
+        local_delivery_type: fact.local_delivery_type,
+        local_delivery_charge: fact.local_delivery_charge,
+        // Stock may have dropped below what is in the cart.
+        qty: Math.min(item.qty, Math.max(1, fact.stock)),
+      };
+
+      if (patched.qty !== item.qty || cartFactsChanged(item, patched)) updated += 1;
+      return [patched];
+    });
+
+    if (updated > 0 || removed > 0) {
+      itemsRef.current = next;
+      setItems(next);
+    }
+
+    return { updated, removed };
   }, []);
 
   const addToCart = useCallback((product: CartProductInput, qty = 1) => {
@@ -302,6 +405,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       grandTotal: subtotal + deliveryFee,
       deliveryMethods: methods,
       setDeliveryMethod,
+      syncCart,
       addToCart,
       removeFromCart,
       updateQty,
@@ -312,6 +416,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     methods,
     ready,
     setDeliveryMethod,
+    syncCart,
     addToCart,
     removeFromCart,
     updateQty,

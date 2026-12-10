@@ -208,10 +208,19 @@ export async function placeOrder(
     const choice = requested.get(sellerId);
 
     if (choice && !isDeliveryMethodAvailable(choice, options)) {
+      // The store changed what it offers after the item went into the cart.
+      // Name the store so the buyer knows which delivery section to look at.
+      const { data: store } = await db
+        .from('sellers')
+        .select('store_name')
+        .eq('id', sellerId)
+        .maybeSingle();
+
+      const storeName = (store as { store_name: string } | null)?.store_name ?? 'This store';
+
       return {
         ok: false,
-        error:
-          'One of the stores no longer offers the delivery method you picked. Please choose another.',
+        error: `${storeName} has changed how it delivers since you added these items. Open your cart, choose a delivery method again, and place the order.`,
       };
     }
 
