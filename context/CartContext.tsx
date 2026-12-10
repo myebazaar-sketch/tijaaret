@@ -246,6 +246,26 @@ export function CartProvider({ children }: { children: ReactNode }) {
   itemsRef.current = items;
 
   /**
+   * Products the buyer removed by hand. An in-flight refresh must never put
+   * them back, and a mark is cleared only when the product is added again.
+   */
+  const removedRef = useRef<Set<string>>(new Set());
+
+  /**
+   * The single write path: state and localStorage change in the same tick, so a
+   * reload one moment after a click can never restore the previous cart.
+   */
+  const commit = useCallback((next: CartItem[]) => {
+    itemsRef.current = next;
+    setItems(next);
+    try {
+      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Quota or private-mode failures must never break the UI.
+    }
+  }, []);
+
+  /**
    * Re-checks cart rows against the database and merges the answer in.
    *
    * The list is passed in explicitly so this never depends on render timing.
@@ -294,6 +314,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setItems((prev) =>
           prev.flatMap((item): CartItem[] => {
             const id = item.product_id || item.id;
+
+            // Removed by the buyer mid-request → stays removed.
+            if (removedRef.current.has(id)) return [];
 
             // Added while the request was in flight → not part of the answer.
             if (!requested.has(id)) return [item];
@@ -348,7 +371,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
   /* ---- keep other tabs in sync ----------------------------------------- */
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === CART_STORAGE_KEY) setItems(parseStoredCart(event.newValue));
+      if (event.key === CART_STORAGE_KEY) {
+        // Another tab may still be holding the pre-removal list: never let a
+        // write from it resurrect a row this tab deleted on purpose.
+        setItems(
+          parseStoredCart(event.newValue).filter(
+            (item) =>
+              !removedRef.current.has(item.id) && !removedRef.current.has(item.product_id),
+          ),
+        );
+      }
       if (event.key === DELIVERY_METHOD_STORAGE_KEY) setMethods(parseStoredMethods(event.newValue));
     };
 
@@ -361,23 +393,30 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setMethods((current) => ({ ...current, [sellerId]: method }));
   }, []);
 
-  const addToCart = useCallback((product: CartProductInput, qty = 1) => {
-    const amount = Math.max(1, Math.floor(qty));
-    const images = (product.images ?? []).filter(Boolean);
-    const stock = product.stock ?? null;
-    const cap = stock !== null && stock > 0 ? stock : 99;
+  const addToCart = useCallback(
+    (product: CartProductInput, qty = 1) => {
+      const amount = Math.max(1, Math.floor(qty));
+      const images = (product.images ?? []).filter(Boolean);
+      const stock = product.stock ?? null;
+      const cap = stock !== null && stock > 0 ? stock : 99;
 
-    setItems((current) => {
+      // Adding it again lifts any earlier "removed" mark.
+      removedRef.current.delete(product.id);
+
+      const current = itemsRef.current;
       const existing = current.find(
         (item) => item.product_id === product.id || item.id === product.id,
       );
 
       if (existing) {
-        return current.map((item) =>
-          item === existing
-            ? { ...item, qty: Math.min(item.qty + amount, cap) }
-            : item,
+        commit(
+          current.map((item) =>
+            item === existing
+              ? { ...item, qty: Math.min(item.qty + amount, cap) }
+              : item,
+          ),
         );
+        return;
       }
 
       const next: CartItem = {
@@ -403,42 +442,65 @@ export function CartProvider({ children }: { children: ReactNode }) {
         shipping_charge: Math.max(0, Number(product.shippingCharge) || 0),
       };
 
-      return [...current, next];
-    });
-  }, []);
+      commit([...current, next]);
+    },
+    [commit],
+  );
 
-  const removeFromCart = useCallback((id: string) => {
-    setItems((current) =>
-      current.filter((item) => item.id !== id && item.product_id !== id),
-    );
-  }, []);
+  const removeFromCart = useCallback(
+    (id: string) => {
+      // 1. Mark it gone (both id forms), so a refresh that is already in flight
+      //    cannot restore it.
+      for (const item of itemsRef.current) {
+        if (item.id === id || item.product_id === id) {
+          removedRef.current.add(item.id);
+          removedRef.current.add(item.product_id);
+        }
+      }
+      // 2. Drop it from state AND localStorage in the same tick.
+      commit(itemsRef.current.filter((item) => item.id !== id && item.product_id !== id));
+    },
+    [commit],
+  );
 
-  const updateQty = useCallback((id: string, qty: number) => {
-    const nextQty = Math.floor(Number(qty));
+  const updateQty = useCallback(
+    (id: string, qty: number) => {
+      const nextQty = Math.floor(Number(qty));
 
-    setItems((current) =>
-      current.flatMap((item) => {
-        if (item.id !== id && item.product_id !== id) return [item];
+      // 0 (or less) means "remove" — the cart UI's − button at qty 1.
+      if (!Number.isFinite(nextQty) || nextQty < 1) {
+        for (const item of itemsRef.current) {
+          if (item.id === id || item.product_id === id) {
+            removedRef.current.add(item.id);
+            removedRef.current.add(item.product_id);
+          }
+        }
+        commit(itemsRef.current.filter((item) => item.id !== id && item.product_id !== id));
+        return;
+      }
 
-        // 0 (or less) means "remove" — the cart UI's − button at qty 1.
-        if (!Number.isFinite(nextQty) || nextQty < 1) return [];
+      commit(
+        itemsRef.current.map((item) => {
+          if (item.id !== id && item.product_id !== id) return item;
 
-        const cap = item.stock !== null && item.stock > 0 ? item.stock : 99;
-        return [{ ...item, qty: Math.min(nextQty, cap, 99) }];
-      }),
-    );
-  }, []);
+          const cap = item.stock !== null && item.stock > 0 ? item.stock : 99;
+          return { ...item, qty: Math.min(nextQty, cap, 99) };
+        }),
+      );
+    },
+    [commit],
+  );
 
   const clearCart = useCallback(() => {
-    setItems([]);
+    removedRef.current.clear();
+    commit([]);
     setMethods({});
     try {
-      window.localStorage.removeItem(CART_STORAGE_KEY);
       window.localStorage.removeItem(DELIVERY_METHOD_STORAGE_KEY);
     } catch {
       // ignore
     }
-  }, []);
+  }, [commit]);
 
   const value = useMemo<CartContextValue>(() => {
     const groups = summariseCart(items, methods);
