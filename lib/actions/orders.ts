@@ -17,9 +17,15 @@ import { z } from 'zod';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { getCurrentUser } from '@/lib/auth/session';
 import { isSupabaseConfigured } from '@/lib/env';
-import { deliveryFeeFor } from '@/lib/cart';
+import {
+  deliveryChargeFor,
+  deliveryOptionsFor,
+  isDeliveryMethodAvailable,
+  resolveDeliveryMethod,
+  type DeliveryMethod,
+} from '@/lib/cart';
 import { citiesMatch } from '@/lib/local';
-import type { ActionResult } from '@/lib/types';
+import type { ActionResult, LocalDeliveryType, SellingType } from '@/lib/types';
 
 /* -------------------------------------------------------------------------- */
 /*  Validation                                                               */
@@ -50,6 +56,16 @@ const placeOrderSchema = z.object({
     .min(1, 'Your cart is empty.'),
   address: addressSchema,
   paymentMethod: z.enum(['cod', 'upi', 'card', 'netbanking']).default('cod'),
+  /** One choice per store; the server re-checks it and prices it itself. */
+  delivery: z
+    .array(
+      z.object({
+        seller_id: z.string().uuid(),
+        method: z.enum(['pickup', 'local_delivery', 'standard']),
+      }),
+    )
+    .max(20)
+    .optional(),
 });
 
 export type PlaceOrderInput = z.input<typeof placeOrderSchema>;
@@ -68,8 +84,12 @@ interface ProductRow {
   seller_id: string;
   is_approved: boolean;
   is_active: boolean;
-  selling_type: 'all_india' | 'local_only' | 'both';
+  selling_type: SellingType;
   local_city: string | null;
+  local_address: string | null;
+  local_phone: string | null;
+  local_delivery_type: LocalDeliveryType | null;
+  local_delivery_charge: number | string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -101,6 +121,7 @@ export async function placeOrder(
   }
 
   const { items, address, paymentMethod } = parsed.data;
+  const delivery = parsed.data.delivery ?? [];
 
   // A product can appear twice if the UI ever adds duplicates — merge them.
   const wanted = new Map<string, number>();
@@ -112,7 +133,9 @@ export async function placeOrder(
 
   const { data, error: productsError } = await db
     .from('products')
-    .select('id, name, price, stock, seller_id, is_approved, is_active, selling_type, local_city')
+    .select(
+      'id, name, price, stock, seller_id, is_approved, is_active, selling_type, local_city, local_address, local_phone, local_delivery_type, local_delivery_charge',
+    )
     .in('id', [...wanted.keys()]);
 
   if (productsError) {
@@ -126,7 +149,11 @@ export async function placeOrder(
   // seller_id -> lines for that seller's order.
   const groups = new Map<
     string,
-    { lines: { product_id: string; qty: number; price: number }[]; subtotal: number }
+    {
+      lines: { product_id: string; qty: number; price: number }[];
+      subtotal: number;
+      products: ProductRow[];
+    }
   >();
 
   for (const [productId, qty] of wanted) {
@@ -160,23 +187,68 @@ export async function placeOrder(
     }
 
     const price = toMoney(product.price);
-    const group = groups.get(product.seller_id) ?? { lines: [], subtotal: 0 };
+    const group = groups.get(product.seller_id) ?? { lines: [], subtotal: 0, products: [] };
 
     group.lines.push({ product_id: productId, qty, price });
+    group.products.push(product);
     group.subtotal = Math.round((group.subtotal + price * qty) * 100) / 100;
     groups.set(product.seller_id, group);
   }
 
-  // Delivery is charged once per cart, on the first seller's order.
-  const cartSubtotal = [...groups.values()].reduce((sum, group) => sum + group.subtotal, 0);
-  const shipping = deliveryFeeFor(cartSubtotal);
+  // What the buyer asked for, per seller. Unknown sellers are ignored.
+  const requested = new Map<string, DeliveryMethod>(
+    delivery.map((choice) => [choice.seller_id, choice.method]),
+  );
 
   const orderIds: string[] = [];
   let overallTotal = 0;
-  let isFirst = true;
 
   for (const [sellerId, group] of groups) {
-    const total = Math.round((group.subtotal + (isFirst ? shipping : 0)) * 100) / 100;
+    const options = deliveryOptionsFor(group.products);
+    const choice = requested.get(sellerId);
+
+    if (choice && !isDeliveryMethodAvailable(choice, options)) {
+      return {
+        ok: false,
+        error:
+          'One of the stores no longer offers the delivery method you picked. Please choose another.',
+      };
+    }
+
+    const method = resolveDeliveryMethod(choice, options);
+
+    // Pickup and seller delivery only happen inside the shop's own city.
+    if (method !== 'standard') {
+      const localCity = options.city;
+
+      if (!localCity) {
+        return {
+          ok: false,
+          error:
+            'This store no longer offers local pickup or delivery. Please choose standard delivery.',
+        };
+      }
+
+      if (!citiesMatch(address.city, localCity)) {
+        return {
+          ok: false,
+          error: `Pickup and seller delivery are available only in ${localCity}. Change your delivery city, or choose standard delivery.`,
+          fieldErrors: {
+            'address.city': `This store delivers locally in ${localCity}.`,
+          },
+        };
+      }
+    }
+
+    const deliveryCharge = deliveryChargeFor(method, options, group.subtotal);
+    const total = Math.round((group.subtotal + deliveryCharge) * 100) / 100;
+
+    // The pickup point is snapshotted: editing the listing later must not
+    // rewrite an order that has already been placed.
+    const pickupSource =
+      method === 'pickup' ? group.products.find((row) => row.local_address) : undefined;
+    const pickupAddress = method === 'pickup' ? (pickupSource?.local_address ?? null) : null;
+    const pickupPhone = method === 'pickup' ? (pickupSource?.local_phone ?? null) : null;
 
     const { data: order, error: orderError } = await db
       .from('orders')
@@ -186,6 +258,10 @@ export async function placeOrder(
         total,
         status: 'pending',
         payment_method: paymentMethod,
+        delivery_method: method,
+        delivery_charge: deliveryCharge,
+        pickup_address: pickupAddress,
+        pickup_phone: pickupPhone,
         address: {
           full_name: address.full_name,
           phone: address.phone,
@@ -226,10 +302,10 @@ export async function placeOrder(
 
     orderIds.push(orderId);
     overallTotal = Math.round((overallTotal + total) * 100) / 100;
-    isFirst = false;
   }
 
   revalidatePath('/orders');
+  revalidatePath('/seller/dashboard/orders');
 
   return { ok: true, data: { orderIds, total: overallTotal } };
 }

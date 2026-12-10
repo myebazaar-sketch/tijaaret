@@ -7,8 +7,15 @@
  * exclusively in the provider.
  */
 
+import type { DeliveryMethod, LocalDeliveryType, SellingType } from '@/lib/types';
+
+export type { DeliveryMethod };
+
 /** The only localStorage key the app ever reads or writes for the cart. */
 export const CART_STORAGE_KEY = 'tijaaret_cart';
+
+/** Per-store delivery choices: `{ [seller_id]: 'pickup' | 'local_delivery' | 'standard' }`. */
+export const DELIVERY_METHOD_STORAGE_KEY = 'tijaaret_cart_delivery';
 
 /** Delivery is free from this cart subtotal (inclusive). */
 export const FREE_DELIVERY_THRESHOLD = 999;
@@ -31,6 +38,12 @@ export interface CartItem {
   qty: number;
   /** Stock snapshot at add-time; used to cap the qty stepper. */
   stock: number | null;
+  /** Where the listing can be bought, snapshotted at add-time. */
+  selling_type: SellingType;
+  local_city: string | null;
+  local_delivery_type: LocalDeliveryType | null;
+  /** Seller's charge for local delivery, in rupees. 0 = FREE. */
+  local_delivery_charge: number;
 }
 
 /** What a product page hands to `addToCart()`. */
@@ -44,10 +57,175 @@ export interface CartProductInput {
   seller_id: string;
   store_name: string;
   stock?: number | null;
+  sellingType?: SellingType;
+  localCity?: string | null;
+  localDeliveryType?: LocalDeliveryType | null;
+  localDeliveryCharge?: number | string | null;
 }
 
 /** ₹0 for an empty cart, free above ₹999, otherwise ₹49. */
 export function deliveryFeeFor(subtotal: number): number {
   if (subtotal <= 0) return 0;
   return subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Delivery methods (one choice per seller group)                            */
+/* -------------------------------------------------------------------------- */
+
+/** The minimum a row must tell us about how it can be delivered. */
+export interface DeliverySource {
+  selling_type: SellingType;
+  local_city: string | null;
+  local_delivery_type: LocalDeliveryType | null;
+  local_delivery_charge: number | string | null;
+}
+
+/** Which delivery methods one seller's items allow. */
+export interface GroupDeliveryOptions {
+  pickup: boolean;
+  localDelivery: boolean;
+  standard: boolean;
+  /** The seller's city, when local fulfilment is on offer. */
+  city: string | null;
+  /** Rupees the seller charges for local delivery (0 = free). */
+  charge: number;
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+const LOCAL_DELIVERY_TYPES: Record<string, 'pickup' | 'delivery' | 'both'> = {
+  pickup_only: 'pickup',
+  seller_delivery: 'delivery',
+  both: 'both',
+};
+
+/**
+ * Local pickup / seller delivery are offered only for listings that can be
+ * bought locally (`local_only` or `both`) whose seller accepts that method.
+ * Standard shipping is offered unless an item is `local_only`.
+ */
+export function deliveryOptionsFor(items: DeliverySource[]): GroupDeliveryOptions {
+  const local = items.filter((item) => item.selling_type !== 'all_india');
+
+  const anyPickup = local.some((item) => {
+    const type = LOCAL_DELIVERY_TYPES[item.local_delivery_type ?? ''];
+    return type === 'pickup' || type === 'both';
+  });
+  const anyDelivery = local.some((item) => {
+    const type = LOCAL_DELIVERY_TYPES[item.local_delivery_type ?? ''];
+    return type === 'delivery' || type === 'both';
+  });
+
+  const city =
+    local.map((item) => item.local_city?.trim() ?? '').find((value) => value !== '') ?? null;
+
+  // One store, one charge: take the highest so a mixed group is never undercharged.
+  const charge = local.reduce(
+    (max, item) => Math.max(max, Number(item.local_delivery_charge) || 0),
+    0,
+  );
+
+  return {
+    pickup: anyPickup,
+    localDelivery: anyDelivery,
+    standard: items.some((item) => item.selling_type !== 'local_only'),
+    city,
+    charge: round2(charge),
+  };
+}
+
+/** True when the seller's own preferences allow `method`. */
+export function isDeliveryMethodAvailable(
+  method: DeliveryMethod,
+  options: GroupDeliveryOptions,
+): boolean {
+  if (method === 'pickup') return options.pickup;
+  if (method === 'local_delivery') return options.localDelivery;
+  return options.standard;
+}
+
+/** Local delivery first (it is the seller's own promise), then free pickup. */
+export function defaultDeliveryMethod(options: GroupDeliveryOptions): DeliveryMethod {
+  if (options.localDelivery) return 'local_delivery';
+  if (options.pickup) return 'pickup';
+  return 'standard';
+}
+
+/** Honours the saved choice when it is still valid, otherwise falls back. */
+export function resolveDeliveryMethod(
+  requested: DeliveryMethod | undefined,
+  options: GroupDeliveryOptions,
+): DeliveryMethod {
+  if (requested && isDeliveryMethodAvailable(requested, options)) return requested;
+  return defaultDeliveryMethod(options);
+}
+
+/** ₹0 for pickup, the seller's charge for local delivery, ₹49 for standard. */
+export function deliveryChargeFor(
+  method: DeliveryMethod,
+  options: GroupDeliveryOptions,
+  subtotal: number,
+): number {
+  if (method === 'pickup') return 0;
+  if (method === 'local_delivery') return round2(Math.max(0, options.charge));
+  return deliveryFeeFor(subtotal);
+}
+
+/** One seller's slice of the cart, priced with its chosen delivery method. */
+export interface CartGroup {
+  /** seller_id (or the store name when an old cart row had no seller id). */
+  sellerId: string;
+  storeName: string;
+  items: CartItem[];
+  subtotal: number;
+  options: GroupDeliveryOptions;
+  method: DeliveryMethod;
+  deliveryCharge: number;
+  total: number;
+}
+
+/** Groups by seller (insertion order preserved) and prices each delivery. */
+export function summariseCart(
+  items: CartItem[],
+  methods: Record<string, DeliveryMethod> = {},
+): CartGroup[] {
+  const map = new Map<string, CartGroup>();
+
+  for (const item of items) {
+    const key = item.seller_id || item.store_name || 'store';
+    const existing = map.get(key);
+
+    if (existing) {
+      existing.items.push(item);
+      existing.subtotal = round2(existing.subtotal + item.price * item.qty);
+      continue;
+    }
+
+    map.set(key, {
+      sellerId: key,
+      storeName: item.store_name || 'Store',
+      items: [item],
+      subtotal: round2(item.price * item.qty),
+      options: { pickup: false, localDelivery: false, standard: true, city: null, charge: 0 },
+      method: 'standard',
+      deliveryCharge: 0,
+      total: 0,
+    });
+  }
+
+  for (const group of map.values()) {
+    const options = deliveryOptionsFor(group.items);
+    const method = resolveDeliveryMethod(methods[group.sellerId], options);
+    const deliveryCharge = deliveryChargeFor(method, options, group.subtotal);
+
+    group.options = options;
+    group.method = method;
+    group.deliveryCharge = deliveryCharge;
+    group.total = round2(group.subtotal + deliveryCharge);
+  }
+
+  return [...map.values()];
 }

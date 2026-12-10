@@ -1,0 +1,142 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { requireUser } from '@/lib/auth/session';
+import { createSupabaseServerClient } from '@/lib/supabaseServer';
+import { getBuyerOrder, type BuyerOrderDetail } from '@/lib/queries/orders';
+import { DeliveryNotice } from '@/components/checkout/DeliveryNotice';
+import { noIndexMetadata } from '@/lib/seo';
+import { formatPrice } from '@/lib/utils';
+
+export const metadata: Metadata = noIndexMetadata(
+  'Order placed',
+  'Your order has been placed.',
+  '/checkout/success',
+);
+
+export const dynamic = 'force-dynamic';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface PageProps {
+  searchParams: Promise<{ orders?: string }>;
+}
+
+/**
+ * URL: /checkout/success?orders=<id>,<id>
+ *
+ * Only reached after `placeOrder` succeeds; the ids come from its result. Every
+ * order is re-read through RLS, so this page can never show someone else's order.
+ */
+export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
+  const { orders } = await searchParams;
+  await requireUser('/orders');
+
+  const ids = [
+    ...new Set(
+      (orders ?? '')
+        .split(',')
+        .map((value) => value.trim())
+        .filter((value) => UUID.test(value)),
+    ),
+  ].slice(0, 10);
+
+  if (ids.length === 0) redirect('/orders');
+
+  const db = await createSupabaseServerClient();
+  const loaded = await Promise.all(ids.map((id) => getBuyerOrder(db, id)));
+  const placed = loaded.filter((order): order is BuyerOrderDetail => Boolean(order));
+
+  if (placed.length === 0) redirect('/orders');
+
+  const grandTotal = placed.reduce((sum, order) => sum + Number(order.total), 0);
+  const singleOrder = placed.length === 1 ? placed[0] : null;
+
+  return (
+    <div className="container-page max-w-3xl py-12">
+      <div className="text-center">
+        <span
+          className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-brand-100 text-2xl text-brand-700"
+          aria-hidden
+        >
+          ✓
+        </span>
+        <h1 className="mt-4 text-2xl font-bold tracking-tight text-ink">Order placed</h1>
+        <p className="mt-1 text-sm font-medium text-brand-700">Niyat Saaf, Deal Laajawab</p>
+        <p className="mt-2 text-sm text-ink-mute">
+          {placed.length === 1
+            ? 'Your order is with the seller now.'
+            : `Your ${placed.length} store orders are with the sellers now.`}{' '}
+          Each store confirms and delivers separately.
+        </p>
+      </div>
+
+      <div className="mt-8 space-y-4">
+        {placed.map((order) => (
+          <section key={order.id} className="card overflow-hidden">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ink">
+                  {order.seller?.store_name ?? 'Store'}
+                </p>
+                <p className="font-mono text-xs text-ink-mute">Order #{order.id.slice(0, 8)}</p>
+              </div>
+              <p className="text-sm font-bold text-ink">{formatPrice(order.total)}</p>
+            </header>
+
+            <div className="p-4">
+              <DeliveryNotice
+                method={order.delivery_method}
+                orderId={order.id}
+                city={order.address?.city ?? null}
+                pickupAddress={order.pickup_address}
+                pickupPhone={order.pickup_phone}
+                buyerPhone={order.address?.phone ?? null}
+                deliveryCharge={order.delivery_charge}
+              />
+
+              <ul className="mt-3 space-y-1 text-sm text-ink-soft">
+                {order.items.map((item) => (
+                  <li key={item.id} className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate">
+                      {item.product?.name ?? 'Product'} × {item.qty}
+                    </span>
+                    <span className="shrink-0 text-ink">
+                      {formatPrice(Number(item.price) * item.qty)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              <p className="mt-3 text-xs text-ink-mute">
+                Payment: {order.payment_method.toUpperCase()} · Pay on delivery
+              </p>
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-4">
+        <span className="text-sm text-ink-mute">Total paid on delivery</span>
+        <span className="text-lg font-bold text-ink">{formatPrice(grandTotal)}</span>
+      </div>
+
+      <div className="mt-6 flex flex-wrap gap-3">
+        <Link
+          href={singleOrder ? `/orders/${singleOrder.id}` : '/orders'}
+          className="btn-primary"
+        >
+          View order details
+        </Link>
+        <Link href="/search" className="btn-secondary">
+          Continue shopping
+        </Link>
+      </div>
+
+      <p className="mt-6 rounded-lg bg-stone-50 px-4 py-3 text-xs leading-relaxed text-ink-mute">
+        Pickup orders can be collected once the seller marks them ready. Keep your order ID with you
+        — the shop will check it before handing over the parcel.
+      </p>
+    </div>
+  );
+}

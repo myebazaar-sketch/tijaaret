@@ -45,7 +45,11 @@ export interface SellerOrderRow {
   status: string;
   total: number | string;
   payment_method: string;
+  /** Null only for orders placed before delivery methods existed. */
+  delivery_method: string | null;
+  delivery_charge: number | string;
   created_at: string;
+  /** Buyer's delivery address (also holds the phone for pickup orders). */
   address: Record<string, unknown> | null;
   order_items: { count: number }[];
 }
@@ -57,7 +61,9 @@ export async function listSellerOrders(
 ): Promise<SellerOrderRow[]> {
   const { data, error } = await db
     .from('orders')
-    .select('id, status, total, payment_method, created_at, address, order_items(count)')
+    .select(
+      'id, status, total, payment_method, delivery_method, delivery_charge, created_at, address, order_items(count)',
+    )
     .eq('seller_id', sellerId)
     .order('created_at', { ascending: false })
     .limit(limit);

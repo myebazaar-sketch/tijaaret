@@ -10,7 +10,8 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { DELIVERY_FEE, useCart } from '@/context/CartContext';
+import { useCart } from '@/context/CartContext';
+import { DeliveryOptions } from '@/components/cart/DeliveryOptions';
 import { placeOrder } from '@/lib/actions/orders';
 import { formatPrice } from '@/lib/utils';
 
@@ -32,7 +33,15 @@ interface AddressForm {
 
 export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutViewProps) {
   const router = useRouter();
-  const { items, ready, subtotal, deliveryFee, grandTotal, clearCart } = useCart();
+  const {
+    items,
+    groups,
+    ready,
+    subtotal,
+    grandTotal,
+    clearCart,
+    setDeliveryMethod,
+  } = useCart();
 
   const [form, setForm] = useState<AddressForm>({
     full_name: defaultName,
@@ -44,6 +53,7 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
     pincode: '',
   });
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [placed, setPlaced] = useState(false);
 
@@ -58,11 +68,17 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
     setForm((current) => ({ ...current, [name]: value }));
   };
 
+  /** One delivery choice per seller — the server re-checks it and prices it. */
+  const delivery = groups
+    .filter((group) => group.sellerId)
+    .map((group) => ({ seller_id: group.sellerId, method: group.method }));
+
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting || items.length === 0) return;
 
     setError(null);
+    setFieldErrors({});
     setSubmitting(true);
 
     try {
@@ -70,17 +86,19 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
         items: items.map((item) => ({ product_id: item.product_id, qty: item.qty })),
         address: form,
         paymentMethod: 'cod',
+        delivery,
       });
 
       if (!result.ok) {
         setError(result.error);
+        setFieldErrors(result.fieldErrors ?? {});
         return;
       }
 
-      // Order is in the database — empty the cart, then leave the page.
+      // Order is in the database — empty the cart, then show the delivery steps.
       setPlaced(true);
       clearCart();
-      router.replace('/orders');
+      router.replace(`/checkout/success?orders=${result.data.orderIds.join(',')}`);
     } catch {
       setError('Something went wrong while placing your order. Please try again.');
     } finally {
@@ -115,41 +133,72 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
         Review your items, confirm the delivery address and place the order.
       </p>
 
-      {/* ---------------------------- Summary ---------------------------- */}
-      <section className="card mt-6 overflow-hidden">
+      {/* --------------------- One section per seller -------------------- */}
+      <div className="mt-6 space-y-4">
+        {groups.map((group) => (
+          <section key={group.sellerId} className="card overflow-hidden">
+            <h2 className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50 px-4 py-3">
+              <span className="text-sm font-bold text-ink">
+                Sold by <span className="text-brand-700">{group.storeName}</span>
+              </span>
+              <span className="text-xs font-medium text-ink-mute">
+                {formatPrice(group.subtotal)} goods
+              </span>
+            </h2>
+
+            <ul className="divide-y divide-stone-200">
+              {group.items.map((item) => (
+                <li key={item.id} className="flex items-start justify-between gap-4 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="line-clamp-2 text-sm font-medium text-ink">{item.name}</p>
+                    <p className="mt-0.5 text-xs text-ink-mute">
+                      Qty {item.qty} × {formatPrice(item.price)}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-sm font-semibold text-ink">
+                    {formatPrice(item.price * item.qty)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+
+            <div className="border-t border-stone-200 bg-stone-50/60 px-4 py-3">
+              <DeliveryOptions
+                options={group.options}
+                subtotal={group.subtotal}
+                method={group.method}
+                onChange={(method) => setDeliveryMethod(group.sellerId, method)}
+                idPrefix={`checkout-delivery-${group.sellerId}`}
+              />
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {/* ----------------------------- Totals ---------------------------- */}
+      <section className="card mt-4 overflow-hidden">
         <h2 className="border-b border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold uppercase tracking-wide text-ink-mute">
           Order summary
         </h2>
-        <ul className="divide-y divide-stone-200">
-          {items.map((item) => (
-            <li key={item.id} className="flex items-start justify-between gap-4 px-4 py-3">
-              <div className="min-w-0">
-                <p className="line-clamp-2 text-sm font-medium text-ink">{item.name}</p>
-                <p className="mt-0.5 text-xs text-ink-mute">
-                  Sold by {item.store_name} · Qty {item.qty} × {formatPrice(item.price)}
-                </p>
-              </div>
-              <p className="shrink-0 text-sm font-semibold text-ink">
-                {formatPrice(item.price * item.qty)}
-              </p>
-            </li>
-          ))}
-        </ul>
-        <dl className="space-y-2 border-t border-stone-200 px-4 py-3 text-sm">
+        <dl className="space-y-2 px-4 py-3 text-sm">
           <div className="flex justify-between">
             <dt className="text-ink-soft">Subtotal</dt>
             <dd className="font-medium text-ink">{formatPrice(subtotal)}</dd>
           </div>
-          <div className="flex justify-between">
-            <dt className="text-ink-soft">Delivery</dt>
-            <dd className="font-medium text-ink">
-              {deliveryFee === 0 ? (
-                <span className="text-brand-700">FREE</span>
-              ) : (
-                formatPrice(DELIVERY_FEE)
-              )}
-            </dd>
-          </div>
+
+          {groups.map((group) => (
+            <div key={group.sellerId} className="flex justify-between gap-3">
+              <dt className="min-w-0 truncate text-ink-soft">Delivery · {group.storeName}</dt>
+              <dd className="shrink-0 font-medium text-ink">
+                {group.deliveryCharge === 0 ? (
+                  <span className="text-brand-700">FREE</span>
+                ) : (
+                  formatPrice(group.deliveryCharge)
+                )}
+              </dd>
+            </div>
+          ))}
+
           <div className="flex justify-between border-t border-stone-200 pt-2 text-base">
             <dt className="font-semibold text-ink">Total payable</dt>
             <dd className="font-bold text-ink">{formatPrice(grandTotal)}</dd>
@@ -274,6 +323,11 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
                   maxLength={80}
                   required
                 />
+                {fieldErrors['address.city'] && (
+                  <p className="mt-1 text-xs text-red-600" role="alert">
+                    {fieldErrors['address.city']}
+                  </p>
+                )}
               </div>
 
               <div>

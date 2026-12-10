@@ -3,7 +3,7 @@
  */
 
 import type { DbClient } from '@/lib/supabaseServer';
-import type { OrderStatus } from '@/lib/types';
+import type { DeliveryMethod, OrderStatus } from '@/lib/types';
 
 export interface BuyerOrderSummary {
   id: string;
@@ -27,6 +27,10 @@ export interface BuyerOrderDetail {
   total: number | string;
   status: OrderStatus;
   payment_method: string;
+  delivery_method: DeliveryMethod | null;
+  delivery_charge: number | string;
+  pickup_address: string | null;
+  pickup_phone: string | null;
   address: Record<string, string | undefined> | null;
   created_at: string;
   seller: { store_name: string; store_slug: string } | null;
@@ -58,6 +62,7 @@ export async function getBuyerOrder(
     .from('orders')
     .select(
       `id, total, status, payment_method, address, created_at,
+       delivery_method, delivery_charge, pickup_address, pickup_phone,
        seller:sellers!orders_seller_id_fkey ( store_name, store_slug ),
        items:order_items ( id, qty, price, product:products!order_items_product_id_fkey ( id, name, slug, images ) )`,
     )

@@ -8,53 +8,45 @@
  * truth; localStorage is persisted by the provider).
  */
 
-import { useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  DELIVERY_FEE,
   FREE_DELIVERY_THRESHOLD,
   useCart,
-  type CartItem,
+  type DeliveryMethod,
 } from '@/context/CartContext';
+import { DeliveryOptions } from '@/components/cart/DeliveryOptions';
 import { formatPrice, primaryImage } from '@/lib/utils';
 
-interface SellerGroup {
-  key: string;
-  storeName: string;
-  items: CartItem[];
-  subtotal: number;
-}
+const METHOD_LABEL: Record<DeliveryMethod, string> = {
+  pickup: 'Pickup',
+  local_delivery: 'Local delivery',
+  standard: 'Standard delivery',
+};
 
 export function CartView() {
   const router = useRouter();
-  const { items, ready, cartCount, subtotal, deliveryFee, grandTotal, updateQty, removeFromCart } =
-    useCart();
+  const {
+    items,
+    groups,
+    ready,
+    cartCount,
+    subtotal,
+    deliveryFee,
+    grandTotal,
+    updateQty,
+    removeFromCart,
+    setDeliveryMethod,
+  } = useCart();
 
-  /** Preserve the order sellers were added in. */
-  const groups = useMemo<SellerGroup[]>(() => {
-    const map = new Map<string, SellerGroup>();
-
-    for (const item of items) {
-      const key = item.seller_id || item.store_name || 'store';
-      const existing = map.get(key);
-
-      if (existing) {
-        existing.items.push(item);
-        existing.subtotal += item.price * item.qty;
-      } else {
-        map.set(key, {
-          key,
-          storeName: item.store_name || 'Store',
-          items: [item],
-          subtotal: item.price * item.qty,
-        });
-      }
-    }
-
-    return [...map.values()];
-  }, [items]);
+  const singleGroup = groups.length === 1 ? groups[0] : null;
+  const standardGap = groups
+    .filter((group) => group.method === 'standard' && group.deliveryCharge > 0)
+    .reduce<number | null>((smallest, group) => {
+      const gap = FREE_DELIVERY_THRESHOLD - group.subtotal;
+      return smallest === null || gap < smallest ? gap : smallest;
+    }, null);
 
   /* ------------------------------ Loading ------------------------------- */
   if (!ready) {
@@ -107,13 +99,13 @@ export function CartView() {
         {/* ---------------------------- Items ---------------------------- */}
         <div className="space-y-6">
           {groups.map((group) => (
-            <section key={group.key} className="card overflow-hidden">
+            <section key={group.sellerId} className="card overflow-hidden">
               <header className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50 px-4 py-3">
                 <p className="text-sm font-semibold text-ink">
                   Sold by <span className="text-brand-700">{group.storeName}</span>
                 </p>
                 <p className="text-xs text-ink-mute">
-                  {formatPrice(group.subtotal)} · ships separately
+                  {formatPrice(group.subtotal)} goods · {METHOD_LABEL[group.method]}
                 </p>
               </header>
 
@@ -219,6 +211,16 @@ export function CartView() {
                   );
                 })}
               </ul>
+
+              <div className="border-t border-stone-200 bg-stone-50/60 px-4 py-3">
+                <DeliveryOptions
+                  options={group.options}
+                  subtotal={group.subtotal}
+                  method={group.method}
+                  onChange={(method) => setDeliveryMethod(group.sellerId, method)}
+                  idPrefix={`cart-delivery-${group.sellerId}`}
+                />
+              </div>
             </section>
           ))}
 
@@ -236,27 +238,52 @@ export function CartView() {
               <dt className="text-ink-soft">Subtotal</dt>
               <dd className="font-medium text-ink">{formatPrice(subtotal)}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-ink-soft">Delivery</dt>
-              <dd className="font-medium text-ink">
-                {deliveryFee === 0 ? (
-                  <span className="text-brand-700">FREE</span>
-                ) : (
-                  formatPrice(DELIVERY_FEE)
-                )}
-              </dd>
-            </div>
+
+            {singleGroup ? (
+              <div className="flex justify-between">
+                <dt className="text-ink-soft">Delivery · {METHOD_LABEL[singleGroup.method]}</dt>
+                <dd className="font-medium text-ink">
+                  {singleGroup.deliveryCharge === 0 ? (
+                    <span className="text-brand-700">FREE</span>
+                  ) : (
+                    formatPrice(singleGroup.deliveryCharge)
+                  )}
+                </dd>
+              </div>
+            ) : (
+              groups.map((group) => (
+                <div key={group.sellerId} className="flex justify-between gap-3">
+                  <dt className="min-w-0 truncate text-ink-soft">
+                    Delivery · {group.storeName}
+                  </dt>
+                  <dd className="shrink-0 font-medium text-ink">
+                    {group.deliveryCharge === 0 ? (
+                      <span className="text-brand-700">FREE</span>
+                    ) : (
+                      formatPrice(group.deliveryCharge)
+                    )}
+                  </dd>
+                </div>
+              ))
+            )}
+
             <div className="flex justify-between border-t border-stone-200 pt-3 text-base">
               <dt className="font-semibold text-ink">Total</dt>
               <dd className="font-bold text-ink">{formatPrice(grandTotal)}</dd>
             </div>
           </dl>
 
-          {deliveryFee > 0 && (
+          {standardGap !== null && standardGap > 0 && (
             <p className="mt-3 rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800">
-              Add {formatPrice(FREE_DELIVERY_THRESHOLD - subtotal)} more for free delivery.
+              Add {formatPrice(standardGap)} more for free standard delivery.
             </p>
           )}
+
+          <p className="mt-3 text-xs text-ink-mute">
+            {deliveryFee === 0
+              ? 'No delivery charge on this order.'
+              : `${formatPrice(deliveryFee)} total delivery across ${groups.length} store${groups.length === 1 ? '' : 's'}.`}
+          </p>
 
           <button
             type="button"

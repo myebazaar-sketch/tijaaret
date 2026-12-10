@@ -22,6 +22,7 @@ const PRODUCT_WITH_RELATIONS = `
   price, mrp, stock, images, attributes,
   is_halal, is_veg, is_alcohol_free, certification_note,
   selling_type, local_city, local_delivery_type, local_radius, show_address_publicly,
+  local_delivery_charge,
   approval_status, rejection_note, is_approved, is_active, created_at, updated_at,
   seller:sellers!products_seller_id_fkey ( id, store_name, store_slug, logo, city, state ),
   category:categories!products_category_id_fkey ( id, name, slug )
@@ -33,7 +34,7 @@ const PRODUCT_SELLER_COLUMNS = `
   price, mrp, stock, images, attributes,
   is_halal, is_veg, is_alcohol_free, certification_note,
   selling_type, local_city, local_address, local_phone, local_delivery_type,
-  local_radius, show_address_publicly,
+  local_radius, local_delivery_charge, show_address_publicly,
   approval_status, rejection_note, is_approved, is_active, created_at, updated_at,
   category:categories!products_category_id_fkey ( id, name, slug )
 `;

@@ -7,6 +7,7 @@ import { getBuyerOrder, getReviewedProductIds } from '@/lib/queries/orders';
 import { formatPrice, primaryImage } from '@/lib/utils';
 import { noIndexMetadata } from '@/lib/seo';
 import { ReviewForm } from '@/components/reviews/ReviewForm';
+import { DeliveryNotice } from '@/components/checkout/DeliveryNotice';
 
 export const metadata: Metadata = noIndexMetadata(
   'Order details',
@@ -117,10 +118,39 @@ export default async function BuyerOrderDetailPage({ params }: PageProps) {
         })}
       </section>
 
-      <div className="mt-6 flex items-center justify-between border-t border-stone-200 pt-4">
-        <span className="text-sm text-ink-mute">Order total</span>
-        <span className="text-lg font-bold text-ink">{formatPrice(order.total)}</span>
+      <div className="mt-6 space-y-2 rounded-lg border border-stone-200 px-4 py-3 text-sm">
+        <div className="flex justify-between">
+          <span className="text-ink-mute">Items</span>
+          <span className="text-ink">
+            {formatPrice(Number(order.total) - (Number(order.delivery_charge) || 0))}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-ink-mute">Delivery</span>
+          <span className="text-ink">
+            {Number(order.delivery_charge) > 0 ? (
+              formatPrice(order.delivery_charge)
+            ) : (
+              <span className="font-medium text-brand-700">FREE</span>
+            )}
+          </span>
+        </div>
+        <div className="flex justify-between border-t border-stone-200 pt-2">
+          <span className="font-semibold text-ink">Order total</span>
+          <span className="text-lg font-bold text-ink">{formatPrice(order.total)}</span>
+        </div>
       </div>
+
+      <DeliveryNotice
+        className="mt-6"
+        method={order.delivery_method}
+        orderId={order.id}
+        city={order.address?.city ?? null}
+        pickupAddress={order.pickup_address}
+        pickupPhone={order.pickup_phone}
+        buyerPhone={order.address?.phone ?? null}
+        deliveryCharge={order.delivery_charge}
+      />
 
       {order.address && (
         <section className="mt-6 card p-4">

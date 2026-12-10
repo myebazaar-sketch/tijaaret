@@ -25,10 +25,14 @@ import {
 import {
   CART_STORAGE_KEY,
   DELIVERY_FEE,
+  DELIVERY_METHOD_STORAGE_KEY,
   FREE_DELIVERY_THRESHOLD,
   deliveryFeeFor,
+  summariseCart,
+  type CartGroup,
   type CartItem,
   type CartProductInput,
+  type DeliveryMethod,
 } from '@/lib/cart';
 
 /* -------------------------------------------------------------------------- */
@@ -36,11 +40,20 @@ import {
 /* -------------------------------------------------------------------------- */
 
 // Re-exported so every consumer can `import { … } from '@/context/CartContext'`.
-export { CART_STORAGE_KEY, DELIVERY_FEE, FREE_DELIVERY_THRESHOLD, deliveryFeeFor };
-export type { CartItem, CartProductInput };
+export {
+  CART_STORAGE_KEY,
+  DELIVERY_FEE,
+  DELIVERY_METHOD_STORAGE_KEY,
+  FREE_DELIVERY_THRESHOLD,
+  deliveryFeeFor,
+  summariseCart,
+};
+export type { CartGroup, CartItem, CartProductInput, DeliveryMethod };
 
 interface CartContextValue {
   items: CartItem[];
+  /** The cart grouped by seller, each priced with its chosen delivery method. */
+  groups: CartGroup[];
   /** False until localStorage has been read (first client render). */
   ready: boolean;
   cartCount: number;
@@ -48,6 +61,9 @@ interface CartContextValue {
   subtotal: number;
   deliveryFee: number;
   grandTotal: number;
+  /** Explicit per-store choices only — `groups[].method` has the resolved value. */
+  deliveryMethods: Record<string, DeliveryMethod>;
+  setDeliveryMethod: (sellerId: string, method: DeliveryMethod) => void;
   addToCart: (product: CartProductInput, qty?: number) => void;
   removeFromCart: (id: string) => void;
   updateQty: (id: string, qty: number) => void;
@@ -81,6 +97,18 @@ function parseStoredCart(raw: string | null): CartItem[] {
         ? row.images.filter((value): value is string => typeof value === 'string')
         : [];
 
+      // Cart rows written before local delivery existed were all shipping-only.
+      const sellingType =
+        row.selling_type === 'local_only' || row.selling_type === 'both'
+          ? row.selling_type
+          : 'all_india';
+      const deliveryType =
+        row.local_delivery_type === 'pickup_only' ||
+        row.local_delivery_type === 'seller_delivery' ||
+        row.local_delivery_type === 'both'
+          ? row.local_delivery_type
+          : null;
+
       return [
         {
           id,
@@ -96,11 +124,41 @@ function parseStoredCart(raw: string | null): CartItem[] {
           store_name: typeof row.store_name === 'string' ? row.store_name : 'Store',
           qty: Math.min(Math.floor(qty), 99),
           stock: Number.isFinite(Number(row.stock)) ? Number(row.stock) : null,
+          selling_type: sellingType,
+          local_city: typeof row.local_city === 'string' ? row.local_city : null,
+          local_delivery_type: deliveryType,
+          local_delivery_charge: Number.isFinite(Number(row.local_delivery_charge))
+            ? Math.max(0, Number(row.local_delivery_charge))
+            : 0,
         },
       ];
     });
   } catch {
     return [];
+  }
+}
+
+/** Never trust localStorage: keep only known delivery methods, keyed by seller. */
+function parseStoredMethods(raw: string | null): Record<string, DeliveryMethod> {
+  if (!raw) return {};
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+
+    const entries = Object.entries(parsed as Record<string, unknown>).flatMap(
+      ([sellerId, method]): [string, DeliveryMethod][] => {
+        if (!sellerId) return [];
+        if (method === 'pickup' || method === 'local_delivery' || method === 'standard') {
+          return [[sellerId, method]];
+        }
+        return [];
+      },
+    );
+
+    return Object.fromEntries(entries);
+  } catch {
+    return {};
   }
 }
 
@@ -112,11 +170,13 @@ const CartContext = createContext<CartContextValue | null>(null);
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
+  const [methods, setMethods] = useState<Record<string, DeliveryMethod>>({});
   const [ready, setReady] = useState(false);
 
   /* ---- hydrate from localStorage once, on mount ------------------------- */
   useEffect(() => {
     setItems(parseStoredCart(window.localStorage.getItem(CART_STORAGE_KEY)));
+    setMethods(parseStoredMethods(window.localStorage.getItem(DELIVERY_METHOD_STORAGE_KEY)));
     setReady(true);
   }, []);
 
@@ -125,20 +185,26 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (!ready) return;
     try {
       window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
+      window.localStorage.setItem(DELIVERY_METHOD_STORAGE_KEY, JSON.stringify(methods));
     } catch {
       // Quota or private-mode failures must never break the UI.
     }
-  }, [items, ready]);
+  }, [items, methods, ready]);
 
   /* ---- keep other tabs in sync ----------------------------------------- */
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== CART_STORAGE_KEY) return;
-      setItems(parseStoredCart(event.newValue));
+      if (event.key === CART_STORAGE_KEY) setItems(parseStoredCart(event.newValue));
+      if (event.key === DELIVERY_METHOD_STORAGE_KEY) setMethods(parseStoredMethods(event.newValue));
     };
 
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const setDeliveryMethod = useCallback((sellerId: string, method: DeliveryMethod) => {
+    if (!sellerId) return;
+    setMethods((current) => ({ ...current, [sellerId]: method }));
   }, []);
 
   const addToCart = useCallback((product: CartProductInput, qty = 1) => {
@@ -173,6 +239,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
         store_name: product.store_name,
         qty: Math.min(amount, cap),
         stock,
+        selling_type:
+          product.sellingType === 'local_only' || product.sellingType === 'both'
+            ? product.sellingType
+            : 'all_india',
+        local_city: product.localCity?.trim() ? product.localCity.trim() : null,
+        local_delivery_type: product.localDeliveryType ?? null,
+        local_delivery_charge: Math.max(0, Number(product.localDeliveryCharge) || 0),
       };
 
       return [...current, next];
@@ -203,19 +276,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clearCart = useCallback(() => {
     setItems([]);
+    setMethods({});
     try {
       window.localStorage.removeItem(CART_STORAGE_KEY);
+      window.localStorage.removeItem(DELIVERY_METHOD_STORAGE_KEY);
     } catch {
       // ignore
     }
   }, []);
 
   const value = useMemo<CartContextValue>(() => {
-    const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
-    const deliveryFee = deliveryFeeFor(subtotal);
+    const groups = summariseCart(items, methods);
+    const subtotal = groups.reduce((sum, group) => sum + group.subtotal, 0);
+    const deliveryFee = groups.reduce((sum, group) => sum + group.deliveryCharge, 0);
 
     return {
       items,
+      groups,
       ready,
       // Count = number of units, which is what shoppers expect on the badge.
       cartCount: items.reduce((sum, item) => sum + item.qty, 0),
@@ -223,12 +300,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
       subtotal,
       deliveryFee,
       grandTotal: subtotal + deliveryFee,
+      deliveryMethods: methods,
+      setDeliveryMethod,
       addToCart,
       removeFromCart,
       updateQty,
       clearCart,
     };
-  }, [items, ready, addToCart, removeFromCart, updateQty, clearCart]);
+  }, [
+    items,
+    methods,
+    ready,
+    setDeliveryMethod,
+    addToCart,
+    removeFromCart,
+    updateQty,
+    clearCart,
+  ]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

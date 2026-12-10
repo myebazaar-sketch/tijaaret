@@ -282,6 +282,13 @@ const productSchema = z.object({
     .optional()
     .default(null),
   localRadius: z.enum(['5km', '10km', '25km', 'city_only']).nullable().optional().default(null),
+  /** Rupees charged for seller delivery; 0 means FREE. */
+  localDeliveryCharge: z.coerce
+    .number()
+    .min(0, 'Local delivery charge cannot be negative.')
+    .max(10000, 'Local delivery charge looks too high.')
+    .optional()
+    .default(0),
   showAddressPublicly: z.boolean().optional().default(false),
   id: z.string().uuid().optional(),
 }).superRefine((data, ctx) => {
@@ -362,6 +369,7 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
           local_phone: null,
           local_delivery_type: null,
           local_radius: null,
+          local_delivery_charge: 0,
           show_address_publicly: false,
         }
       : {
@@ -371,6 +379,7 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
           local_phone: data.localPhone,
           local_delivery_type: data.localDeliveryType,
           local_radius: data.localRadius,
+          local_delivery_charge: data.localDeliveryCharge,
           show_address_publicly: data.showAddressPublicly,
         }),
   };

@@ -157,6 +157,10 @@ create table if not exists public.products (
                         constraint products_local_radius_check
                         check (local_radius is null
                                or local_radius in ('5km', '10km', '25km', 'city_only')),
+  -- Seller's own charge for local delivery. 0 = FREE for the buyer.
+  local_delivery_charge numeric(10,2) not null default 0
+                        constraint products_local_delivery_charge_check
+                        check (local_delivery_charge >= 0),
   show_address_publicly boolean not null default false,
   approval_status     text not null default 'pending'
                       constraint products_approval_status_check
@@ -185,6 +189,16 @@ create table if not exists public.orders (
                  constraint orders_payment_method_check check (
                    payment_method in ('cod', 'upi', 'card', 'netbanking')
                  ),
+  -- How this store's parcel reaches the buyer. Snapshotted at checkout.
+  delivery_method text
+                 constraint orders_delivery_method_check check (
+                   delivery_method is null
+                   or delivery_method in ('pickup', 'local_delivery', 'standard')
+                 ),
+  delivery_charge numeric(10,2) not null default 0
+                 constraint orders_delivery_charge_check check (delivery_charge >= 0),
+  pickup_address text,
+  pickup_phone   text,
   address        jsonb not null default '{}'::jsonb,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now()
@@ -907,7 +921,8 @@ grant select (
   is_halal, is_veg, is_alcohol_free, certification_note,
   approval_status, rejection_note, is_approved, is_active,
   created_at, updated_at,
-  selling_type, local_city, local_delivery_type, local_radius, show_address_publicly
+  selling_type, local_city, local_delivery_type, local_radius,
+  local_delivery_charge, show_address_publicly
 ) on table public.products to anon;
 
 -- Same treatment for the store's default pickup address.

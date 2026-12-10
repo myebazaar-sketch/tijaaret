@@ -207,6 +207,10 @@ export default async function ProductPage({ params }: PageProps) {
                 seller_id: product.seller_id,
                 store_name: product.seller?.store_name ?? env.siteName,
                 stock: product.stock,
+                sellingType: product.selling_type,
+                localCity: product.local_city,
+                localDeliveryType: product.local_delivery_type,
+                localDeliveryCharge: Number(product.local_delivery_charge ?? 0),
               }}
             />
 

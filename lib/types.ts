@@ -27,6 +27,14 @@ export type LocalDeliveryType = 'pickup_only' | 'seller_delivery' | 'both';
 /** Reach of a local sale, in kilometres or the whole city. */
 export type LocalRadius = '5km' | '10km' | '25km' | 'city_only';
 
+/**
+ * How one store's parcel reaches the buyer.
+ * `pickup` — buyer collects from the shop (₹0);
+ * `local_delivery` — the seller delivers inside their city (seller's charge);
+ * `standard` — courier shipping (₹49, free above ₹999).
+ */
+export type DeliveryMethod = 'pickup' | 'local_delivery' | 'standard';
+
 export type OrderStatus =
   | 'pending'
   | 'confirmed'
@@ -117,6 +125,8 @@ export interface Product {
   local_phone: string | null;
   local_delivery_type: LocalDeliveryType | null;
   local_radius: LocalRadius | null;
+  /** Seller's own charge for local delivery, in rupees. 0 = FREE. */
+  local_delivery_charge: number;
   /**
    * Seller consent to reveal the pickup point to signed-out shoppers (still
    * delivered by a Server Action, never in page HTML). Default false = city
@@ -139,6 +149,13 @@ export interface Order {
   total: number;
   status: OrderStatus;
   payment_method: PaymentMethod;
+  /** Null only for orders placed before delivery methods existed. */
+  delivery_method: DeliveryMethod | null;
+  delivery_charge: number;
+  /** Snapshot of the shop's pickup point — pickup orders only. */
+  pickup_address: string | null;
+  /** Snapshot of the coordination number — pickup orders only. */
+  pickup_phone: string | null;
   address: ShippingAddress;
   created_at: string;
   updated_at: string;
@@ -252,6 +269,8 @@ export interface ProductInput {
   localPhone: string;
   localDeliveryType: LocalDeliveryType | null;
   localRadius: LocalRadius | null;
+  /** Rupees charged to the buyer for seller delivery. 0 = FREE. */
+  localDeliveryCharge: number;
   showAddressPublicly: boolean;
 }
 
