@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { noIndexMetadata } from '@/lib/seo';
 import { env } from '@/lib/env';
 import { OtpLoginForm } from '@/components/auth/OtpLoginForm';
+import { BrandLogo } from '@/components/site/BrandLogo';
 
 export const metadata: Metadata = noIndexMetadata(
   'Sign in',
@@ -40,12 +41,18 @@ export default async function LoginPage({ searchParams }: PageProps) {
       {/* Form panel */}
       <div className="flex flex-col items-center justify-center px-4 py-16">
         <div className="w-full max-w-md">
-          <Link href="/" className="mb-8 inline-block text-sm font-semibold text-ink lg:hidden">
-            ← {env.siteName}
+          <Link
+            href="/"
+            className="mb-8 flex justify-center"
+            aria-label={`${env.siteName} home`}
+          >
+            <BrandLogo className="h-16 sm:h-20" />
           </Link>
 
-          <h2 className="text-2xl font-bold tracking-tight text-ink">Sign in or create account</h2>
-          <p className="mt-2 text-sm text-ink-mute">
+          <h2 className="text-center text-2xl font-bold tracking-tight text-ink">
+            Sign in or create account
+          </h2>
+          <p className="mt-2 text-center text-sm text-ink-mute">
             New here? The same form creates your account automatically.
           </p>
 

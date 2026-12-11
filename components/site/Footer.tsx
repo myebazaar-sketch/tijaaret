@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { env } from '@/lib/env';
+import { BrandLogo } from '@/components/site/BrandLogo';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -21,7 +22,10 @@ export function Footer() {
     <footer className="mt-16 border-t border-stone-200 bg-stone-50">
       <div className="container-page grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <p className="text-base font-bold text-ink">
+          <Link href="/" aria-label={`${env.siteName} home`} className="inline-flex">
+            <BrandLogo className="h-9" />
+          </Link>
+          <p className="mt-3 text-base font-bold text-ink">
             {`${env.siteName} - ${env.siteTagline}`}
           </p>
           <p className="mt-2 max-w-xs text-sm leading-relaxed text-ink-mute">
