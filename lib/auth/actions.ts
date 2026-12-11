@@ -5,14 +5,16 @@
  *
  * There is no password anywhere. The flow is:
  *   1. user submits email / phone   -> signInWithOtp()  (sends the code)
- *   2. user submits the 6-digit code -> verifyOtp()     (creates the session)
+ *   2. user submits the one-time code -> verifyOtp()    (creates the session)
  *
  * The session is written to cookies by the server client, so `middleware.ts`
  * and every Server Component immediately see the user.
  *
  * IMPORTANT (Supabase dashboard):
  *   Authentication -> Email Templates -> Magic Link must include {{ .Token }}
- *   if you want the 6-digit code rather than a click-through link.
+ *   if you want the one-time code rather than a click-through link. The number of
+ *   digits is set by Authentication -> Providers -> Email -> Email OTP Length
+ *   (6-10). Validation below accepts any of those lengths.
  *   Authentication -> Providers -> Phone needs an SMS provider (Twilio, etc.).
  */
 
@@ -34,10 +36,13 @@ const emailStepSchema = z.object({
 
 const emailVerifySchema = z.object({
   email: z.string().trim().email(),
+  // Supabase lets the project choose the OTP length (Authentication -> Providers
+  // -> Email -> Email OTP Length, 6-10 digits). Accept whatever was emailed
+  // instead of hard-coding 6, otherwise an 8-digit code can never be verified.
   token: z
     .string()
     .trim()
-    .regex(/^\d{6}$/, 'The code is 6 digits.'),
+    .regex(/^\d{6,10}$/, 'Enter the full code from the email.'),
   next: z.string().optional(),
 });
 
@@ -51,7 +56,7 @@ const phoneStepSchema = z.object({
 
 const phoneVerifySchema = z.object({
   phone: z.string().trim().regex(/^\+[1-9]\d{7,14}$/),
-  token: z.string().trim().regex(/^\d{6}$/, 'The code is 6 digits.'),
+  token: z.string().trim().regex(/^\d{6,10}$/, 'Enter the full code from the SMS.'),
   next: z.string().optional(),
 });
 
@@ -98,7 +103,7 @@ export async function requestEmailOtp(
 
   return {
     status: 'otp_sent',
-    message: `We sent a 6-digit code to ${parsed.data.email}.`,
+    message: `We sent a code to ${parsed.data.email}.`,
   };
 }
 
@@ -169,7 +174,7 @@ export async function requestPhoneOtp(
 
   return {
     status: 'otp_sent',
-    message: `We sent a 6-digit code to ${parsed.data.phone}.`,
+    message: `We sent a code to ${parsed.data.phone}.`,
   };
 }
 

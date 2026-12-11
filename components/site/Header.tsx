@@ -2,19 +2,28 @@ import Link from 'next/link';
 import { env } from '@/lib/env';
 import { UserMenu } from '@/components/auth/UserMenu';
 import { CartLink } from '@/components/cart/CartLink';
+import { BrandLogo, HAS_BRAND_LOGO } from '@/components/site/BrandLogo';
 
 /** Static site header — safe to render on cached pages. */
 export function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-stone-200 bg-white/95 backdrop-blur">
       <div className="container-page flex h-16 items-center gap-4">
-        <Link href="/" className="flex items-center gap-2" aria-label={`${env.siteName} home`}>
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-brand-600 text-lg font-bold text-white">
-            {env.siteName.charAt(0)}
-          </span>
-          <span className="flex flex-col leading-tight">
-            <span className="text-lg font-bold tracking-tight text-ink">{env.siteName}</span>
-            <span className="hidden text-[10px] font-medium tracking-wide text-brand-700 sm:block">
+        <Link href="/" className="flex items-center gap-2.5" aria-label={`${env.siteName} home`}>
+          <BrandLogo className="h-11" />
+          {/* With a logo the name is already in the artwork, so only the tagline
+              remains. Without one, the letter badge needs the name beside it. */}
+          <span
+            className={`flex-col leading-tight ${HAS_BRAND_LOGO ? 'hidden sm:flex' : 'flex'}`}
+          >
+            {!HAS_BRAND_LOGO && (
+              <span className="text-lg font-bold tracking-tight text-ink">{env.siteName}</span>
+            )}
+            <span
+              className={`text-[10px] font-medium tracking-wide text-brand-700 ${
+                HAS_BRAND_LOGO ? 'block' : 'hidden sm:block'
+              }`}
+            >
               {env.siteTagline}
             </span>
           </span>

@@ -12,11 +12,13 @@
  */
 
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseAdminClient } from '@/lib/supabaseAdmin';
 import { createSupabaseServerClient, type DbClient } from '@/lib/supabaseServer';
 import { env, isSupabaseConfigured } from '@/lib/env';
 import { getCurrentSeller, getCurrentUser } from '@/lib/auth/session';
+import { emailOrderStatus, emailOrderTracking } from '@/lib/email/order-emails';
 import { needsLocalDetails } from '@/lib/local';
 import { SELLER_TRANSITIONS } from '@/lib/order-flow';
 import { slugify } from '@/lib/utils';
@@ -606,6 +608,9 @@ export async function updateSellerOrderStatus(
   revalidatePath('/orders');
   revalidatePath(`/orders/${parsed.data.orderId}`);
 
+  // Buyer gets an email for every step (and the AWB, if it was saved now).
+  after(() => emailOrderStatus(parsed.data.orderId, parsed.data.status));
+
   return { ok: true, data: { status: parsed.data.status } };
 }
 
@@ -631,7 +636,7 @@ export async function saveSellerOrderTracking(
 
   const { data: current, error: readError } = await db
     .from('orders')
-    .select('id, status')
+    .select('id, status, tracking_courier, tracking_number, tracking_url')
     .eq('id', parsed.data.orderId)
     .eq('seller_id', seller.id)
     .maybeSingle();
@@ -639,9 +644,20 @@ export async function saveSellerOrderTracking(
   if (readError) return { ok: false, error: readError.message };
   if (!current) return { ok: false, error: 'That order is not part of your store.' };
 
+  const nextTracking = trackingColumns(parsed.data);
+  const previous = current as {
+    tracking_courier: string | null;
+    tracking_number: string | null;
+    tracking_url: string | null;
+  };
+  const changed =
+    (previous.tracking_courier ?? '') !== (nextTracking.tracking_courier ?? '') ||
+    (previous.tracking_number ?? '') !== (nextTracking.tracking_number ?? '') ||
+    (previous.tracking_url ?? '') !== (nextTracking.tracking_url ?? '');
+
   const { error } = await db
     .from('orders')
-    .update(trackingColumns(parsed.data))
+    .update(nextTracking)
     .eq('id', parsed.data.orderId)
     .eq('seller_id', seller.id);
 
@@ -650,6 +666,11 @@ export async function saveSellerOrderTracking(
   revalidatePath('/seller/dashboard/orders');
   revalidatePath(`/seller/dashboard/orders/${parsed.data.orderId}`);
   revalidatePath(`/orders/${parsed.data.orderId}`);
+
+  // Only mail the buyer when something actually changed.
+  if (changed && (nextTracking.tracking_number || nextTracking.tracking_url)) {
+    after(() => emailOrderTracking(parsed.data.orderId));
+  }
 
   return { ok: true, data: null };
 }

@@ -66,39 +66,63 @@ and `.vercel/`. **Never commit real keys.**
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`
    (public read, owner-scoped writes). Confirm all three exist.
 5. **Authentication → Providers**
-   - **Email**: enabled by default. The app verifies a **6-digit code** (`verifyOtp`), so the
+   - **Email**: enabled by default. The app verifies the **one-time code** (`verifyOtp`), so the
      email must *contain* that code. Go to **Authentication → Email Templates → Magic Link**
      and replace the body with:
 
      ```html
+     <img src="{{ .SiteURL }}/logo.png" alt="Tijaaret" width="147" height="48"
+          style="display:block;margin:0 0 20px;height:48px;width:auto;border:0">
      <h2>Your Tijaaret code</h2>
      <p>Enter this code on the login page:</p>
      <p style="font-size:28px;letter-spacing:6px;font-weight:bold">{{ .Token }}</p>
      <p>The code expires in 10 minutes. If you did not ask for it, ignore this email.</p>
      ```
 
+     The logo is served by the app itself (`public/logo.png`), so `{{ .SiteURL }}` must be the
+     **production domain** (step 7). Until it is, the image in auth emails is broken.
+
      Delete the `{{ .ConfirmationURL }}` link if you want code-only logins (recommended — a
      click-through link signs in whatever browser opens it). Keep the link only if you want
      buyers to have the choice; the `{{ .Token }}` must stay either way.
 
      Also check **Authentication → Providers → Email**: `Confirm email` may stay on — the same
-     6-digit code confirms a new account, so sign-up and sign-in are one step.
+     code confirms a new account, so sign-up and sign-in are one step. **Email OTP Length**
+     (6–10 digits) is whatever you prefer; the login form accepts any length in that range.
 
      > Until this template is updated, users receive the default *link*, even though the app
      > is asking them for a code.
    - **Phone**: add Twilio (or MessageBird / Vonage) credentials. Phone OTP will not send
      without an SMS provider.
-6. **Authentication → Sessions** — the app keeps a login for **24 hours**
+5b. **Authentication → Sessions** — the app keeps a login for **24 hours**
    (`NEXT_PUBLIC_SESSION_MAX_AGE_SECONDS`, default `86400`; the access token itself lasts one
    hour and is refreshed silently by `middleware.ts`). The dashboard only needs a change if you
    want a hard cap: **Time-box user sessions = 86400** signs everyone out exactly 24 h after
    login, and **Inactivity timeout = 86400** signs out after a day of no activity. Leave both
    off to let an active user stay signed in indefinitely.
-6. **Authentication → URL Configuration**
-   - Site URL: `http://localhost:3000` for now (change to your Vercel domain in step 3)
-   - Redirect URLs: add `http://localhost:3000/auth/callback` and
-     `https://your-domain.com/auth/callback`
-7. **Make yourself admin** — sign up once through `/login`, then run:
+6. **Transactional email — order updates** (`lib/email/`, sent through Resend's REST API)
+   Visitors receive email when they place an order, when the seller confirms / packs / ships /
+   delivers / cancels it, and when tracking details are added. Sellers receive a "new order"
+   alert. The logo and all links come from `NEXT_PUBLIC_SITE_URL`.
+
+   1. <https://resend.com> → **Sign up** (free tier: 3,000 emails/month, 100/day).
+   2. **Domains → Add Domain** → add `tijaaret.com` and publish the DNS records it shows
+      (SPF, DKIM, DMARC). Wait for **Verified**.
+   3. **API Keys → Create** → permission *Sending access* → copy the `re_…` key.
+   4. Add these env vars (Vercel + `.env.local`):
+
+      | Name             | Value                                          |
+      | ---------------- | ---------------------------------------------- |
+      | `RESEND_API_KEY` | `re_…` (**Sensitive**, server-only)            |
+      | `EMAIL_FROM`     | `Tijaaret <orders@tijaaret.com>` (verified)    |
+
+   5. Without `RESEND_API_KEY` the app still works — emails are skipped and a warning is logged
+      once. `onboarding@resend.dev` (the default sender) only delivers to your own Resend
+      account address, so it is fine for testing but never for buyers.
+7. **Authentication → URL Configuration** — Site URL: `http://localhost:3000` for now (change
+   to your Vercel domain in step 3); Redirect URLs: add `http://localhost:3000/auth/callback`
+   and `https://your-domain.com/auth/callback`.
+8. **Make yourself admin** — sign up once through `/login`, then run:
 
 ```sql
 update public.profiles
@@ -107,7 +131,6 @@ where id = (select id from auth.users where email = 'you@example.com');
 ```
 
 8. **Seed categories** (real categories only — no dummy products):
-
 ```sql
 insert into public.categories (name, slug, description) values
   ('Whole Spices',      'whole-spices',  'Cardamom, cloves, cinnamon and more'),
@@ -144,6 +167,9 @@ select count(*) from public.products;
    | `NEXT_PUBLIC_SITE_URL`           | `https://your-domain.com`                |
    | `NEXT_PUBLIC_SITE_NAME`          | `Tijaaret`                               |
    | `NEXT_PUBLIC_SITE_TAGLINE`       | `Niyat Saaf, Deal Laajawab`              |
+   | `RESEND_API_KEY`                 | `re_…` (**Sensitive** ✔)                  |
+   | `EMAIL_FROM`                     | `Tijaaret <orders@tijaaret.com>`         |
+   | `NEXT_PUBLIC_SESSION_MAX_AGE_SECONDS` | `86400` (optional, 24 h default)    |
 
    `NEXT_PUBLIC_SITE_URL` must be the **final** domain (no trailing slash) — it drives
    canonical tags, `sitemap.xml` and `robots.txt`.

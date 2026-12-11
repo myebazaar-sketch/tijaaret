@@ -10,10 +10,12 @@
  */
 
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseServerClient, type DbClient } from '@/lib/supabaseServer';
 import { getCurrentProfile } from '@/lib/auth/session';
 import { isSupabaseConfigured } from '@/lib/env';
+import { emailOrderStatus } from '@/lib/email/order-emails';
 import { slugify } from '@/lib/utils';
 import type { ActionResult, OrderStatus } from '@/lib/types';
 
@@ -195,6 +197,9 @@ export async function updateOrderStatus(
     .eq('id', parsed.data.orderId);
 
   if (error) return { ok: false, error: error.message };
+
+  // The buyer hears about it no matter who moved the order.
+  after(() => emailOrderStatus(parsed.data.orderId, parsed.data.status));
 
   // Delivered orders are what create seller earnings, so refresh payout views.
   revalidatePath('/admin/orders');

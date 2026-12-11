@@ -1070,7 +1070,7 @@ on conflict (slug) do nothing;
 -- D. Authentication settings
 -- ---------------------------------------------------------------------------
 --   Authentication -> Providers -> Email: include {{ .Token }} in the Magic Link
---   template if you want the 6-digit code instead of a click-through link.
+--   template if you want the one-time code instead of a click-through link.
 --   Authentication -> Providers -> Phone: add an SMS provider (Twilio / MessageBird /
 --   Vonage) before phone OTP will send.
 -- ===========================================================================

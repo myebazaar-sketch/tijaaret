@@ -169,7 +169,7 @@ writes restricted to `<bucket>/<auth.uid()>/…`).
                                     ▼
                     requestEmailOtp / requestPhoneOtp
                        supabase.auth.signInWithOtp()
-                                    │  (6-digit code by email / SMS)
+                                    │  (one-time code by email / SMS)
                                     ▼
                     verifyEmailOtp / verifyPhoneOtp
                        supabase.auth.verifyOtp()
@@ -191,8 +191,34 @@ writes restricted to `<bucket>/<auth.uid()>/…`).
 - `next` parameters are validated to be same-origin relative paths (no open redirect).
 
 **Supabase dashboard requirement:** Email Templates → **Magic Link** must show `{{ .Token }}`
-(the 6-digit code). With the default template the user gets a click-through link instead, which
-the form cannot accept. Configure an SMS provider before phone OTP will work.
+(the one-time code). With the default template the user gets a click-through link instead, which
+the form cannot accept. The code length comes from Providers → Email → **Email OTP Length**
+(6–10 digits) and the form accepts all of them. Configure an SMS provider before phone OTP
+will work.
+
+---
+
+## 5b. Transactional email (orders)
+
+Provider: **Resend**, called over its REST API with `fetch` — no SDK dependency
+(`lib/email/client.ts`). Configure `RESEND_API_KEY` and `EMAIL_FROM`; without them emails are
+skipped with a single warning and the app keeps working.
+
+| Trigger | Receiver | Template |
+| --- | --- | --- |
+| `placeOrder` | buyer | order received + items, total, delivery method |
+| `placeOrder` | seller | "New order" alert with the items and a dashboard link |
+| seller confirms / packs / ships / delivers / cancels | buyer | delivery-aware status email (shipped includes the AWB) |
+| `saveSellerOrderTracking` (values actually changed) | buyer | tracking email with courier, AWB and "Track parcel" link |
+| admin changes a status | buyer | same status email |
+
+Implementation notes:
+- Emails are queued with `after()` from `next/server`, so the checkout response is never blocked
+  by the mail provider and a failure cannot roll back an order.
+- Recipients are resolved with the service-role client (`auth.users` holds the address;
+  `profiles` does not), which is why `lib/email/order-emails.ts` is server-only.
+- Templates are table-based HTML with inline CSS and the site logo from
+  `${NEXT_PUBLIC_SITE_URL}/logo.png` — the same `public/logo.png` as the header.
 
 ---
 
@@ -210,6 +236,18 @@ the form cannot accept. Configure an SMS provider before phone OTP will work.
   `/search` and the seller dashboard paths.
 - Server Components by default; `revalidate` on public routes; client JS only for
   `OtpLoginForm` and `UserMenu`.
+
+---
+
+## 6b. Branding (site logo)
+
+- Drop `logo.png` into `public/` — `components/site/BrandLogo.tsx` finds it at build time and the
+  header swaps the letter badge for your logo. Also accepts `logo.webp` / `logo.svg`.
+- Recommended export: transparent PNG, 72–96 px tall (rendered at 36 px, so 2× for retina),
+  under 200 KB.
+- Favicon: add `app/icon.png` (512×512) and Next.js serves it automatically.
+- Seller store logos are separate: they are uploaded per store from `/seller/dashboard/settings`
+  and live in the `seller-assets` Supabase Storage bucket.
 
 ---
 

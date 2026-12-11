@@ -115,7 +115,7 @@ export function OtpLoginForm({ next = '/' }: { next?: string }) {
             )}
             <p className="mt-1.5 text-xs text-ink-mute">
               {method === 'email'
-                ? 'We’ll email you a 6-digit code. No password needed.'
+                ? 'We’ll email you a one-time code. No password needed.'
                 : 'Include the country code, e.g. +91 for India.'}
             </p>
           </div>
@@ -143,18 +143,19 @@ export function OtpLoginForm({ next = '/' }: { next?: string }) {
 
           <div>
             <label htmlFor="token" className="mb-1.5 block text-sm font-medium text-ink">
-              6-digit code
+              Verification code
             </label>
             <input
               id="token"
               name="token"
               inputMode="numeric"
-              pattern="[0-9]{6}"
-              maxLength={6}
+              // Supabase OTP length is configurable (6-10 digits) — never cap at 6.
+              pattern="[0-9]{6,10}"
+              maxLength={10}
               autoComplete="one-time-code"
               required
-              placeholder="123456"
-              className="input text-center text-lg tracking-[0.5em]"
+              placeholder="Enter the code"
+              className="input text-center text-lg tracking-[0.35em]"
             />
             <p className="mt-1.5 text-xs text-ink-mute">
               {state.status === 'otp_sent' ? state.message : `Sent to ${identifier}.`}

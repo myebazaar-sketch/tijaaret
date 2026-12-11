@@ -16,6 +16,13 @@ export const env = {
   siteName: process.env.NEXT_PUBLIC_SITE_NAME || 'Tijaaret',
   siteTagline: process.env.NEXT_PUBLIC_SITE_TAGLINE || 'Niyat Saaf, Deal Laajawab',
 
+  /**
+   * Transactional email sender (lib/email/client.ts).
+   * The domain must be verified at the email provider; `onboarding@resend.dev`
+   * is Resend's test sender and only delivers to the account owner.
+   */
+  emailFrom: process.env.EMAIL_FROM || 'Tijaaret <onboarding@resend.dev>',
+
   googleSiteVerification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || '',
   bingSiteVerification: process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION || '',
 } as const;

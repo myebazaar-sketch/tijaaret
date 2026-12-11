@@ -13,10 +13,12 @@
  */
 
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { getCurrentUser } from '@/lib/auth/session';
 import { isSupabaseConfigured } from '@/lib/env';
+import { emailOrderPlaced } from '@/lib/email/order-emails';
 import {
   deliveryChargeFor,
   deliveryOptionsFor,
@@ -315,6 +317,12 @@ export async function placeOrder(
 
   revalidatePath('/orders');
   revalidatePath('/seller/dashboard/orders');
+
+  // Confirmation to the buyer + "new order" alert to each seller. Runs after
+  // the response is sent; a mail failure can never fail the checkout.
+  after(async () => {
+    await Promise.allSettled(orderIds.map((id) => emailOrderPlaced(id)));
+  });
 
   return { ok: true, data: { orderIds, total: overallTotal } };
 }
