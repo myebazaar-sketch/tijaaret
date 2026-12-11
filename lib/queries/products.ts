@@ -60,6 +60,54 @@ function withSeoDefaults(row: Record<string, unknown>): ProductWithRelations {
   } as ProductWithRelations;
 }
 
+/**
+ * Adds approved-review averages to a listing page in one extra query.
+ * Ratings are optional presentation data; a failure leaves the cards as-is.
+ */
+async function attachRatings(
+  db: DbClient,
+  rows: ProductWithRelations[],
+): Promise<ProductWithRelations[]> {
+  if (rows.length === 0) return rows;
+
+  const ids = [...new Set(rows.map((row) => row.id))];
+
+  let { data, error } = await db
+    .from('reviews')
+    .select('product_id, rating')
+    .in('product_id', ids)
+    .eq('is_approved', true);
+
+  if (error?.code === '42703') {
+    // reviews.is_approved arrives with supabase/reviews-verified.sql.
+    const fallback = await db
+      .from('reviews')
+      .select('product_id, rating')
+      .in('product_id', ids);
+    data = fallback.data;
+    error = fallback.error;
+  }
+
+  if (error || !data) return rows;
+
+  const stats = new Map<string, { sum: number; count: number }>();
+  for (const row of data as { product_id: string; rating: number }[]) {
+    const current = stats.get(row.product_id) ?? { sum: 0, count: 0 };
+    current.sum += Number(row.rating) || 0;
+    current.count += 1;
+    stats.set(row.product_id, current);
+  }
+
+  return rows.map((row) => {
+    const stat = stats.get(row.id);
+    return {
+      ...row,
+      rating_average: stat ? Math.round((stat.sum / stat.count) * 10) / 10 : 0,
+      rating_count: stat?.count ?? 0,
+    };
+  });
+}
+
 /** Columns for the seller's own rows (owner-only, includes the private fields). */
 const PRODUCT_SELLER_COLUMNS = `
   id, seller_id, category_id, name, slug, short_description, description,
@@ -137,7 +185,7 @@ export async function listProducts({
   }
 
   return {
-    items: (data ?? []) as unknown as ProductWithRelations[],
+    items: await attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]),
     total: count ?? 0,
   };
 }
@@ -221,7 +269,7 @@ export async function searchProducts(
     return [];
   }
 
-  return (data ?? []) as unknown as ProductWithRelations[];
+  return attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]);
 }
 
 /**
@@ -253,7 +301,7 @@ export async function listLocalProducts(
     return [];
   }
 
-  return (data ?? []) as unknown as ProductWithRelations[];
+  return attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]);
 }
 
 /** Distinct cities that currently have local listings (for /sitemap.xml). */
@@ -303,7 +351,7 @@ export async function getRelatedProducts(
     .limit(limit);
 
   if (error) return [];
-  return (data ?? []) as unknown as ProductWithRelations[];
+  return attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]);
 }
 
 /** Other live listings from the same store — the "More from this seller" rail. */
@@ -326,7 +374,7 @@ export async function getMoreFromSeller(
     .limit(limit);
 
   if (error) return [];
-  return (data ?? []) as unknown as ProductWithRelations[];
+  return attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]);
 }
 
 export interface ProductRating {

@@ -46,6 +46,20 @@ export function ProductCard({ product }: { product: ProductWithRelations }) {
             <span aria-hidden>▶</span> Video
           </span>
         )}
+        {(product.rating_count ?? 0) > 0 && (
+          <span
+            className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-ink shadow-sm"
+            aria-label={`Rated ${(product.rating_average ?? 0).toFixed(1)} out of 5 from ${
+              product.rating_count
+            } review${product.rating_count === 1 ? '' : 's'}`}
+          >
+            <span className="text-gold-500" aria-hidden>
+              ★
+            </span>
+            {(product.rating_average ?? 0).toFixed(1)}
+            <span className="font-normal text-ink-mute">({product.rating_count})</span>
+          </span>
+        )}
       </Link>
 
       <div className="flex flex-1 flex-col gap-1 p-3">

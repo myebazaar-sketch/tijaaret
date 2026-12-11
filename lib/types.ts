@@ -273,6 +273,10 @@ export type PublicSeller = Pick<
 export interface ProductWithRelations extends Product {
   seller: Pick<Seller, 'id' | 'store_name' | 'store_slug' | 'logo' | 'city' | 'state'> | null;
   category: Pick<Category, 'id' | 'name' | 'slug'> | null;
+  /** Approved-review average attached by the listing queries. */
+  rating_average?: number;
+  /** Number of approved reviews attached by the listing queries. */
+  rating_count?: number;
 }
 
 /** Row shape for the seller dashboard listing (includes drafts). */
