@@ -1,10 +1,12 @@
 import type { JsonLdObject } from '@/lib/seo';
 import {
+  blogPostJsonLd,
   breadcrumbJsonLd,
   organizationJsonLd,
   productJsonLd,
   sellerJsonLd,
   websiteJsonLd,
+  type BlogPostJsonLdInput,
   type BreadcrumbItem,
   type ProductJsonLdInput,
 } from '@/lib/seo';
@@ -51,4 +53,8 @@ export function ProductJsonLd(props: ProductJsonLdInput) {
 
 export function SellerJsonLd({ seller }: { seller: PublicSeller }) {
   return <JsonLd data={sellerJsonLd(seller)} />;
+}
+
+export function BlogPostJsonLd(props: BlogPostJsonLdInput) {
+  return <JsonLd data={blogPostJsonLd(props)} />;
 }

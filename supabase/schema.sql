@@ -335,6 +335,38 @@ create table if not exists public.banners (
   updated_at  timestamptz not null default now()
 );
 
+-- Community blog. Every signed-in user may submit; admins approve.
+create table if not exists public.blog_posts (
+  id              uuid primary key default gen_random_uuid(),
+  author_id       uuid not null references public.profiles (id) on delete cascade,
+  author_name     text not null,
+  title           text not null,
+  slug            text not null unique,
+  excerpt         text,
+  content         text not null,
+  cover_image     text,
+  video_url       text,
+  focus_keyword   text,
+  seo_title       text,
+  seo_description text,
+  tags            text[],
+  status          text not null default 'pending'
+                  constraint blog_posts_status_check
+                  check (status in ('pending', 'approved', 'rejected')),
+  rejection_note  text,
+  published_at    timestamptz,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  constraint blog_posts_slug_format
+    check (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
+  constraint blog_posts_seo_title_length
+    check (seo_title is null or char_length(seo_title) <= 60),
+  constraint blog_posts_seo_description_length
+    check (seo_description is null or char_length(seo_description) <= 160),
+  constraint blog_posts_tags_count
+    check (tags is null or array_length(tags, 1) is null or array_length(tags, 1) <= 5)
+);
+
 -- ---------------------------------------------------------------------------
 -- 1b. Upgrade path (safe to run on a database created by an earlier version)
 -- ---------------------------------------------------------------------------
@@ -580,6 +612,13 @@ create index if not exists payouts_status_idx    on public.payouts (status);
 
 create index if not exists banners_active_idx on public.banners (is_active, sort_order);
 
+create index if not exists blog_posts_status_published_idx
+  on public.blog_posts (status, published_at desc);
+create index if not exists blog_posts_author_idx
+  on public.blog_posts (author_id, created_at desc);
+create index if not exists blog_posts_tags_idx
+  on public.blog_posts using gin (tags);
+
 -- ---------------------------------------------------------------------------
 -- 3. updated_at triggers
 -- ---------------------------------------------------------------------------
@@ -610,6 +649,52 @@ create trigger reviews_set_updated_at before update on public.reviews
 drop trigger if exists banners_set_updated_at on public.banners;
 create trigger banners_set_updated_at before update on public.banners
   for each row execute function public.set_updated_at();
+
+drop trigger if exists blog_posts_set_updated_at on public.blog_posts;
+create trigger blog_posts_set_updated_at before update on public.blog_posts
+  for each row execute function public.set_updated_at();
+
+-- Blog workflow: force moderation for ordinary authors + fill author name.
+create or replace function public.prepare_blog_post()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  profile_name text;
+begin
+  profile_name := (
+    select nullif(p.name, '')
+      from public.profiles p
+     where p.id = new.author_id
+  );
+
+  new.author_name := coalesce(
+    nullif(btrim(new.author_name), ''),
+    profile_name,
+    'Tijaaret contributor'
+  );
+
+  if not public.is_privileged() then
+    new.status := 'pending';
+    new.rejection_note := null;
+  end if;
+
+  if new.status = 'approved' then
+    new.published_at := coalesce(new.published_at, now());
+  else
+    new.published_at := null;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists blog_posts_prepare on public.blog_posts;
+create trigger blog_posts_prepare
+  before insert or update on public.blog_posts
+  for each row execute function public.prepare_blog_post();
 
 -- ---------------------------------------------------------------------------
 -- 4. Create a profile automatically for every new auth user
@@ -833,6 +918,7 @@ alter table public.addresses   enable row level security;
 alter table public.reviews     enable row level security;
 alter table public.payouts     enable row level security;
 alter table public.banners     enable row level security;
+alter table public.blog_posts  enable row level security;
 
 -- ------------------------------ profiles ----------------------------------
 drop policy if exists profiles_select_own_or_admin on public.profiles;
@@ -1093,6 +1179,36 @@ create policy banners_write_admin
   using (public.is_admin())
   with check (public.is_admin());
 
+-- ------------------------------ blog_posts --------------------------------
+drop policy if exists blog_posts_select_public on public.blog_posts;
+create policy blog_posts_select_public
+  on public.blog_posts for select to anon, authenticated
+  using (status = 'approved');
+
+drop policy if exists blog_posts_select_own_or_admin on public.blog_posts;
+create policy blog_posts_select_own_or_admin
+  on public.blog_posts for select to authenticated
+  using (author_id = auth.uid() or public.is_admin());
+
+drop policy if exists blog_posts_insert_own on public.blog_posts;
+create policy blog_posts_insert_own
+  on public.blog_posts for insert to authenticated
+  with check (author_id = auth.uid() and status = 'pending');
+
+drop policy if exists blog_posts_update_own_or_admin on public.blog_posts;
+create policy blog_posts_update_own_or_admin
+  on public.blog_posts for update to authenticated
+  using (author_id = auth.uid() or public.is_admin())
+  with check (author_id = auth.uid() or public.is_admin());
+
+drop policy if exists blog_posts_delete_own_or_admin on public.blog_posts;
+create policy blog_posts_delete_own_or_admin
+  on public.blog_posts for delete to authenticated
+  using (
+    (author_id = auth.uid() and status in ('pending', 'rejected'))
+    or public.is_admin()
+  );
+
 -- ---------------------------------------------------------------------------
 -- 8. Column-level privileges (privacy)
 -- ---------------------------------------------------------------------------
@@ -1147,19 +1263,21 @@ values
   ('avatars',        'avatars',        true, 2097152,
    array['image/jpeg', 'image/png', 'image/webp']),
   ('banners',        'banners',        true, 5242880,
+   array['image/jpeg', 'image/png', 'image/webp', 'image/avif']),
+  ('blog-images',    'blog-images',    true, 5242880,
    array['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
 on conflict (id) do nothing;
 
 drop policy if exists marketplace_images_public_read on storage.objects;
 create policy marketplace_images_public_read
   on storage.objects for select to anon, authenticated
-  using (bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners'));
+  using (bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners', 'blog-images'));
 
 drop policy if exists marketplace_images_owner_insert on storage.objects;
 create policy marketplace_images_owner_insert
   on storage.objects for insert to authenticated
   with check (
-    bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners')
+    bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners', 'blog-images')
     and (storage.foldername(name))[1] = auth.uid()::text
   );
 
@@ -1167,7 +1285,7 @@ drop policy if exists marketplace_images_owner_update on storage.objects;
 create policy marketplace_images_owner_update
   on storage.objects for update to authenticated
   using (
-    bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners')
+    bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners', 'blog-images')
     and (storage.foldername(name))[1] = auth.uid()::text
   );
 
@@ -1175,7 +1293,7 @@ drop policy if exists marketplace_images_owner_delete on storage.objects;
 create policy marketplace_images_owner_delete
   on storage.objects for delete to authenticated
   using (
-    bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners')
+    bucket_id in ('product-images', 'seller-logos', 'seller-banners', 'avatars', 'banners', 'blog-images')
     and (storage.foldername(name))[1] = auth.uid()::text
   );
 
@@ -1188,12 +1306,12 @@ grant usage on schema public to anon, authenticated;
 -- list. Anon gets explicit column-level grants instead (section 8) so
 -- local_address, local_phone and default_local_address stay private. A
 -- table-wide grant here would override them.
-grant select on public.categories, public.reviews, public.banners
+grant select on public.categories, public.reviews, public.banners, public.blog_posts
   to anon;
 grant select, insert, update, delete
   on public.profiles, public.sellers, public.categories, public.products,
      public.orders, public.order_items, public.addresses, public.reviews,
-     public.payouts, public.banners
+     public.payouts, public.banners, public.blog_posts
   to authenticated;
 
 grant execute on function

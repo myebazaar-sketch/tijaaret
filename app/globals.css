@@ -106,6 +106,28 @@
     @apply font-semibold text-ink;
   }
 
+  /* Long-form blog article typography. */
+  .rich-text.rich-text-article > * + * {
+    @apply mt-4;
+  }
+
+  .rich-text.rich-text-article p {
+    @apply text-[15px] leading-7;
+  }
+
+  .rich-text.rich-text-article h2 {
+    @apply mt-8 text-xl;
+  }
+
+  .rich-text.rich-text-article h3 {
+    @apply mt-6 text-lg;
+  }
+
+  .rich-text.rich-text-article ul,
+  .rich-text.rich-text-article ol {
+    @apply space-y-2 text-[15px] leading-7;
+  }
+
   .rich-editor-content {
     @apply min-h-[220px] px-3 py-3;
   }

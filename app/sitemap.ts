@@ -4,6 +4,7 @@ import { citySlug } from '@/lib/local';
 import { getCategorySlugs } from '@/lib/queries/categories';
 import { getLocalCities, getProductSlugs } from '@/lib/queries/products';
 import { getSellerSlugs } from '@/lib/queries/sellers';
+import { getBlogSlugs } from '@/lib/queries/blog';
 
 /**
  * Dynamic sitemap.
@@ -17,11 +18,12 @@ import { getSellerSlugs } from '@/lib/queries/sellers';
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [products, categories, sellers, cities] = await Promise.all([
+  const [products, categories, sellers, cities, posts] = await Promise.all([
     getProductSlugs(),
     getCategorySlugs(),
     getSellerSlugs(),
     getLocalCities(),
+    getBlogSlugs(),
   ]);
 
   const now = new Date();
@@ -33,6 +35,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.4,
+    },
+    {
+      url: absoluteUrl('/blog'),
+      lastModified: now,
+      changeFrequency: 'weekly',
+      priority: 0.6,
     },
   ];
 
@@ -65,5 +73,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.9,
   }));
 
-  return [...staticRoutes, ...categoryRoutes, ...sellerRoutes, ...cityRoutes, ...productRoutes];
+  const blogRoutes: MetadataRoute.Sitemap = posts.map((post) => ({
+    url: absoluteUrl(`/blog/${post.slug}`),
+    lastModified: post.updated_at ? new Date(post.updated_at) : now,
+    changeFrequency: 'monthly',
+    priority: 0.6,
+  }));
+
+  return [
+    ...staticRoutes,
+    ...categoryRoutes,
+    ...sellerRoutes,
+    ...cityRoutes,
+    ...productRoutes,
+    ...blogRoutes,
+  ];
 }

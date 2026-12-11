@@ -252,6 +252,56 @@ export interface Review {
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Blog                                                                      */
+/* -------------------------------------------------------------------------- */
+
+export type BlogPostStatus = 'pending' | 'approved' | 'rejected';
+
+/** A blog post row. `content` is sanitised HTML. */
+export interface BlogPost {
+  id: string;
+  author_id: string;
+  author_name: string;
+  title: string;
+  slug: string;
+  excerpt: string | null;
+  content: string;
+  cover_image: string | null;
+  video_url: string | null;
+  focus_keyword: string | null;
+  seo_title: string | null;
+  seo_description: string | null;
+  tags: string[] | null;
+  status: BlogPostStatus;
+  rejection_note: string | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Public blog card / article with optional author store. */
+export interface BlogPostWithStore extends BlogPost {
+  seller: { store_name: string; store_slug: string } | null;
+}
+
+/** Payload for creating/editing a blog post. */
+export interface BlogPostInput {
+  id?: string;
+  title: string;
+  slug: string;
+  authorName: string;
+  excerpt: string;
+  /** Sanitised HTML from the editor. */
+  content: string;
+  coverImage: string;
+  videoUrl: string;
+  focusKeyword: string;
+  seoTitle: string;
+  seoDescription: string;
+  tags: string[];
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Joined / view models used by server components                            */
 /* -------------------------------------------------------------------------- */
 

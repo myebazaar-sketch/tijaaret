@@ -203,6 +203,14 @@ export function UserMenu() {
           >
             My Account
           </Link>
+          <Link
+            href="/account/blog"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="block px-4 py-2 text-sm text-ink-soft hover:bg-stone-50 hover:text-ink"
+          >
+            My Blog Posts
+          </Link>
           {role === 'seller' && (
             <Link
               href="/seller/dashboard"

@@ -183,6 +183,71 @@ export async function deleteReview(reviewId: string): Promise<ActionResult<null>
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Blog                                                                      */
+/* -------------------------------------------------------------------------- */
+
+export async function setBlogPostStatus(
+  postId: string,
+  status: 'approved' | 'rejected',
+  reason?: string,
+): Promise<ActionResult<null>> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
+  const parsed = uuid.safeParse(postId);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+
+  const { data: post } = await auth.db
+    .from('blog_posts')
+    .select('slug')
+    .eq('id', parsed.data)
+    .maybeSingle();
+
+  const slug = (post as { slug?: string } | null)?.slug ?? null;
+
+  const { error } = await auth.db
+    .from('blog_posts')
+    .update({
+      status,
+      rejection_note: status === 'rejected' ? (reason?.trim() || 'Not approved.') : null,
+    })
+    .eq('id', parsed.data);
+
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath('/admin/blog');
+  revalidatePath('/admin');
+  revalidatePath('/blog');
+  revalidatePath('/account/blog');
+  if (slug) revalidatePath(`/blog/${slug}`);
+  return { ok: true, data: null };
+}
+
+export async function deleteBlogPost(postId: string): Promise<ActionResult<null>> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
+  const parsed = uuid.safeParse(postId);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+
+  const { data: post } = await auth.db
+    .from('blog_posts')
+    .select('slug')
+    .eq('id', parsed.data)
+    .maybeSingle();
+
+  const slug = (post as { slug?: string } | null)?.slug ?? null;
+
+  const { error } = await auth.db.from('blog_posts').delete().eq('id', parsed.data);
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath('/admin/blog');
+  revalidatePath('/blog');
+  if (slug) revalidatePath(`/blog/${slug}`);
+  return { ok: true, data: null };
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Products                                                                  */
 /* -------------------------------------------------------------------------- */
 

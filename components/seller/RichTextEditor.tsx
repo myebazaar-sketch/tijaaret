@@ -88,8 +88,11 @@ export function RichTextEditor({ value, onChange, placeholder }: RichTextEditorP
       return;
     }
     if (!/^https?:\/\//i.test(trimmed) && !/^mailto:/i.test(trimmed)) {
-      window.alert('Use a full URL starting with http:// or https://.');
-      return;
+      // Allow internal links such as /product/oud-attar or /blog/... .
+      if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
+        window.alert('Use a full URL starting with http:// or https://, or an internal /path.');
+        return;
+      }
     }
     editor.chain().focus().extendMarkRange('link').setLink({ href: trimmed }).run();
   };

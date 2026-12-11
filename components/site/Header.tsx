@@ -33,6 +33,9 @@ export function Header() {
           <Link href="/search" className="text-sm font-medium text-ink-soft hover:text-brand-700">
             Browse
           </Link>
+          <Link href="/blog" className="text-sm font-medium text-ink-soft hover:text-brand-700">
+            Blog
+          </Link>
           <Link
             href="/seller/register"
             className="text-sm font-medium text-ink-soft hover:text-brand-700"

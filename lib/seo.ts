@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { env, getSiteUrl } from './env';
-import type { ProductWithRelations, PublicSeller } from './types';
+import type { BlogPostWithStore, ProductWithRelations, PublicSeller } from './types';
 
 /**
  * SEO toolkit.
@@ -252,6 +252,44 @@ export function productJsonLd({
           },
         }
       : {}),
+  };
+}
+
+export interface BlogPostJsonLdInput {
+  post: BlogPostWithStore;
+}
+
+export function blogPostJsonLd({ post }: BlogPostJsonLdInput): JsonLdObject {
+  const url = absoluteUrl(`/blog/${post.slug}`);
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    '@id': `${url}#article`,
+    headline: post.title,
+    description: truncate(
+      post.seo_description ?? post.excerpt ?? stripHtml(post.content) ?? post.title,
+      300,
+    ),
+    image: post.cover_image ? absoluteUrl(post.cover_image) : undefined,
+    url,
+    mainEntityOfPage: { '@type': 'WebPage', '@id': url },
+    datePublished: post.published_at ?? post.created_at,
+    dateModified: post.updated_at,
+    author: {
+      '@type': 'Person',
+      name: post.author_name,
+      ...(post.seller
+        ? { url: absoluteUrl(`/seller/${post.seller.store_slug}`) }
+        : {}),
+    },
+    publisher: {
+      '@type': 'Organization',
+      name: env.siteName,
+      url: getSiteUrl(),
+    },
+    keywords:
+      [post.focus_keyword, ...(post.tags ?? [])].filter(Boolean).join(', ') || undefined,
   };
 }
 

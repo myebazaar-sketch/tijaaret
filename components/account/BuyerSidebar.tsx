@@ -33,6 +33,13 @@ const NAV: { href: string; label: string; icon: ReactNode; exact?: boolean }[] =
     ),
   },
   {
+    href: '/account/blog',
+    label: 'My Blog',
+    icon: (
+      <path d="M4 4h16v16H4Zm4 4h8M8 12h8M8 16h5" />
+    ),
+  },
+  {
     href: '/account/profile',
     label: 'Profile',
     icon: (

@@ -71,6 +71,7 @@ and `.vercel/`. **Never commit real keys.**
      `profiles.email` and Google metadata handling.
    - Adding YouTube product videos? Also run `supabase/product-video.sql` once.
    - Adding verified reviews? Also run `supabase/reviews-verified.sql` once.
+   - Adding the blog? Also run `supabase/blog.sql` once.
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`
    (public read, owner-scoped writes). Confirm all three exist.
 5. **Authentication → Providers**

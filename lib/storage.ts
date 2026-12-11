@@ -18,6 +18,7 @@ export const BUCKETS = {
   sellerBanners: 'seller-banners',
   avatars: 'avatars',
   banners: 'banners',
+  blogImages: 'blog-images',
 } as const;
 
 export type BucketName = (typeof BUCKETS)[keyof typeof BUCKETS];

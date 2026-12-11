@@ -86,6 +86,11 @@ export function Footer() {
               </Link>
             </li>
             <li>
+              <Link href="/blog" className="hover:text-brand-700">
+                Blog
+              </Link>
+            </li>
+            <li>
               <Link href="/sitemap.xml" className="hover:text-brand-700">
                 Sitemap
               </Link>

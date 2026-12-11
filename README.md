@@ -157,6 +157,10 @@ Existing projects adding verified reviews should run `supabase/reviews-verified.
 once. It adds `is_verified`, `is_approved` and `source` to `reviews`, enforces
 the Delivered-purchase rule in the database, and hides unapproved reviews.
 
+Existing projects adding the blog should run `supabase/blog.sql` once. It creates
+`blog_posts`, adds the `blog-images` storage bucket, moderation policies and the
+public read rules.
+
 **Indexes:** unique on `sellers.store_slug`, `categories.slug`, `products.slug`;
 B-tree on `products.seller_id`, `products.category_id`, `orders.buyer_id`,
 `orders.seller_id`, `order_items.order_id/product_id`, `reviews.product_id`;
