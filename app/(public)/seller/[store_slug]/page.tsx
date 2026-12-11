@@ -72,61 +72,64 @@ export default async function SellerPage({ params }: PageProps) {
         ]}
       />
 
-      {/* ------------------------------ Banner ----------------------------- */}
-      <div className="relative h-40 w-full overflow-hidden bg-gradient-to-r from-brand-700 to-brand-500 sm:h-56">
-        {seller.banner && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={seller.banner}
-            alt={`${seller.store_name} banner`}
-            className="h-full w-full object-cover"
-          />
-        )}
-      </div>
-
-      <div className="container-page">
-        <div className="-mt-10 flex flex-col gap-4 sm:-mt-12 sm:flex-row sm:items-end">
-          <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl border-4 border-white bg-brand-100 text-2xl font-bold text-brand-800 shadow">
-            {seller.logo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={seller.logo}
-                alt={`${seller.store_name} logo`}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              seller.store_name.charAt(0).toUpperCase()
-            )}
-          </div>
-
-          <div className="pb-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-                {seller.store_name}
-              </h1>
-              <span className="badge gap-1 border border-brand-200 bg-brand-50 text-brand-800">
-                <span aria-hidden>✓</span> Verified Seller
-              </span>
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-mute">
-              <span>{[seller.city, seller.state].filter(Boolean).join(', ') || 'India'}</span>
-              {ratingSummary.count > 0 && (
-                <StarRating value={ratingSummary.average} count={ratingSummary.count} />
-              )}
-              <span>
-                {total} {total === 1 ? 'product' : 'products'}
-              </span>
-            </div>
-          </div>
+      <div className="container-page max-w-5xl">
+        {/* ----------------------------- Banner ----------------------------- */}
+        <div className="relative mx-auto mt-6 h-32 w-full overflow-hidden rounded-2xl border border-stone-200 bg-gradient-to-r from-brand-700 via-brand-600 to-brand-500 sm:h-44">
+          {seller.banner && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={seller.banner}
+              alt={`${seller.store_name} banner`}
+              className="h-full w-full object-cover"
+            />
+          )}
         </div>
 
-        {seller.description && (
-          <p className="mt-6 max-w-3xl text-sm leading-relaxed text-ink-soft">
-            {seller.description}
-          </p>
-        )}
+        {/* --------------------------- Store header ------------------------- */}
+        <div className="mx-auto mt-4 w-full rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl border border-stone-200 bg-brand-100 text-2xl font-bold text-brand-800">
+              {seller.logo ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={seller.logo}
+                  alt={`${seller.store_name} logo`}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                seller.store_name.charAt(0).toUpperCase()
+              )}
+            </div>
 
-        <section className="py-10">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+                  {seller.store_name}
+                </h1>
+                <span className="badge gap-1 border border-brand-200 bg-brand-50 text-brand-800">
+                  <span aria-hidden>✓</span> Verified Seller
+                </span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-mute">
+                <span>{[seller.city, seller.state].filter(Boolean).join(', ') || 'India'}</span>
+                {ratingSummary.count > 0 && (
+                  <StarRating value={ratingSummary.average} count={ratingSummary.count} />
+                )}
+                <span>
+                  {total} {total === 1 ? 'product' : 'products'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {seller.description && (
+            <p className="mt-4 border-t border-stone-100 pt-4 text-sm leading-relaxed text-ink-soft">
+              {seller.description}
+            </p>
+          )}
+        </div>
+
+        <section className="py-8 sm:py-10">
           <div className="flex items-baseline justify-between gap-4">
             <h2 className="text-lg font-bold text-ink">Products</h2>
             <p className="text-sm text-ink-mute">

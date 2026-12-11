@@ -454,7 +454,7 @@ export async function listSellerProducts(
   }
 
   return {
-    items: (data ?? []) as unknown as ProductWithRelations[],
+    items: await attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]),
     total: count ?? 0,
   };
 }
