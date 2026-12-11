@@ -5,6 +5,7 @@ import { requireSeller } from '@/lib/auth/session';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { listSellerProducts } from '@/lib/queries/products';
 import { formatPrice, primaryImage } from '@/lib/utils';
+import { youtubeThumbnailUrl } from '@/lib/youtube';
 import { noIndexMetadata } from '@/lib/seo';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ProductRowActions } from '@/components/seller/ProductRowActions';
@@ -76,7 +77,8 @@ export default async function SellerProductsPage() {
             </thead>
             <tbody className="divide-y divide-stone-100">
               {items.map((product) => {
-                const image = primaryImage(product.images);
+                const videoThumbnail = youtubeThumbnailUrl(product.video_url);
+                const image = primaryImage(product.images) ?? videoThumbnail;
                 return (
                   <tr key={product.id}>
                     <td className="px-4 py-3">
@@ -92,6 +94,11 @@ export default async function SellerProductsPage() {
                             />
                           ) : (
                             <span className="text-xs text-ink-mute">—</span>
+                          )}
+                          {videoThumbnail && (
+                            <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[8px] font-bold text-white">
+                              ▶
+                            </span>
                           )}
                         </span>
                         <span className="min-w-0">

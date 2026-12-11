@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
-import { env, isSupabaseConfigured } from '@/lib/env';
+import { env, getSiteUrl, isSupabaseConfigured } from '@/lib/env';
 import { SESSION_COOKIE_OPTIONS } from '@/lib/auth/session-config';
 
 /**
@@ -34,8 +34,22 @@ function clearIntentCookies(response: NextResponse): NextResponse {
   return response;
 }
 
+/**
+ * The browser must never be left on a Supabase host. In normal traffic this is
+ * the request's own origin (https://tijaaret.com); the configured site URL is
+ * only the safety net.
+ */
+function appOrigin(request: NextRequest): string {
+  const url = new URL(request.url);
+  if (/(^|\.)supabase\.(co|in)$/i.test(url.hostname)) {
+    return getSiteUrl();
+  }
+  return url.origin;
+}
+
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
+  const origin = appOrigin(request);
   const code = searchParams.get('code');
   const oauthError = searchParams.get('error');
 
@@ -187,7 +201,6 @@ export async function GET(request: NextRequest) {
   // Dedicated loading screen: "Logging you in... Niyat Saaf, Deal Laajawab".
   const complete = new URL('/auth/callback/complete', origin);
   complete.searchParams.set('next', destination);
-
   const redirect = NextResponse.redirect(complete);
   for (const cookie of supabase.cookies()) {
     redirect.cookies.set(cookie);

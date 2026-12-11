@@ -14,6 +14,7 @@ import { getSellerBySlug } from '@/lib/queries/sellers';
 import { listProductReviews } from '@/lib/queries/reviews';
 import { discountPercent, formatPrice } from '@/lib/utils';
 import { boldFirstKeywordInHtml, descriptionToHtml, plainTextFromHtml } from '@/lib/rich-text';
+import { youtubeThumbnailUrl } from '@/lib/youtube';
 import { ProductCard } from '@/components/product/ProductCard';
 import { ProductGallery } from '@/components/product/ProductGallery';
 import { ProductBadges } from '@/components/product/ProductBadges';
@@ -66,7 +67,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     absoluteTitle: seoTitle || fallbackTitle,
     description,
     path: `/product/${product.slug}`,
-    image: product.images[0] ?? null,
+    image: product.images[0] ?? youtubeThumbnailUrl(product.video_url),
     type: 'website',
     keywords: keywords.length > 0 ? keywords : undefined,
     modifiedTime: product.updated_at,
@@ -151,7 +152,11 @@ export default async function ProductPage({ params }: PageProps) {
 
         <div className="grid gap-10 lg:grid-cols-2">
           {/* ----------------------------- Gallery ---------------------------- */}
-          <ProductGallery images={product.images} alt={imageAlt} />
+          <ProductGallery
+            images={product.images}
+            alt={imageAlt}
+            videoUrl={product.video_url}
+          />
 
           {/* ------------------------------ Details -------------------------- */}
           <div>

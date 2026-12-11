@@ -28,8 +28,8 @@ const PRODUCT_WITH_RELATIONS = `
   category:categories!products_category_id_fkey ( id, name, slug )
 `;
 
-/** SEO columns added by supabase/product-seo.sql. */
-const PRODUCT_SEO_COLUMNS = 'focus_keyword, seo_title, seo_description, tags';
+/** SEO columns added by supabase/product-seo.sql (video by product-video.sql). */
+const PRODUCT_SEO_COLUMNS = 'focus_keyword, seo_title, seo_description, tags, video_url';
 
 /** Detail views need the SEO fields; list views do not. */
 const PRODUCT_WITH_RELATIONS_SEO = PRODUCT_WITH_RELATIONS.replace(
@@ -37,12 +37,12 @@ const PRODUCT_WITH_RELATIONS_SEO = PRODUCT_WITH_RELATIONS.replace(
   `certification_note, ${PRODUCT_SEO_COLUMNS},`,
 );
 
-/** True before supabase/product-seo.sql has been applied. */
+/** True before the SEO / video migrations have been applied. */
 function missingSeoColumns(error: { code?: string; message?: string } | null): boolean {
   return Boolean(
     error &&
       (error.code === '42703' ||
-        /column products\.(focus_keyword|seo_title|seo_description|tags) does not exist/i.test(
+        /column products\.(focus_keyword|seo_title|seo_description|tags|video_url) does not exist/i.test(
           error.message ?? '',
         )),
   );
@@ -55,6 +55,7 @@ function withSeoDefaults(row: Record<string, unknown>): ProductWithRelations {
     seo_title: null,
     seo_description: null,
     tags: null,
+    video_url: null,
     ...row,
   } as ProductWithRelations;
 }

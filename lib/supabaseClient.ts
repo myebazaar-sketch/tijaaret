@@ -18,6 +18,9 @@ import { SESSION_COOKIE_OPTIONS } from './auth/session-config';
 export function createSupabaseBrowserClient() {
   assertSupabaseConfigured();
   // Same 24-hour session as the server client (lib/auth/session-config.ts).
+  // env.supabaseUrl is the API/Auth endpoint only. OAuth return URLs are built
+  // from NEXT_PUBLIC_SITE_URL (see components/auth/GoogleAuthButton.tsx) and
+  // must never point at *.supabase.co.
   return createBrowserClient(env.supabaseUrl, env.supabaseAnonKey, {
     cookieOptions: SESSION_COOKIE_OPTIONS,
   });

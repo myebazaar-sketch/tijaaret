@@ -147,6 +147,8 @@ create table if not exists public.products (
   seo_title           text,
   seo_description     text,
   tags                text[],
+  -- Optional YouTube video shown in the product gallery.
+  video_url           text,
   -- Local selling control. local_address / local_phone are never granted to
   -- the anon role (see "Column-level privileges" at the end of this file).
   selling_type          text not null default 'all_india'
@@ -184,7 +186,9 @@ create table if not exists public.products (
   constraint products_seo_description_length
     check (seo_description is null or char_length(seo_description) <= 160),
   constraint products_tags_count
-    check (tags is null or array_length(tags, 1) is null or array_length(tags, 1) <= 5)
+    check (tags is null or array_length(tags, 1) is null or array_length(tags, 1) <= 5),
+  constraint products_video_url_length
+    check (video_url is null or char_length(video_url) <= 300)
 );
 
 -- Orders are per-seller (a multi-seller cart becomes several order rows).
@@ -351,7 +355,16 @@ alter table public.products
   add column if not exists focus_keyword      text,
   add column if not exists seo_title          text,
   add column if not exists seo_description    text,
-  add column if not exists tags               text[];
+  add column if not exists tags               text[],
+  add column if not exists video_url          text;
+
+do $$
+begin
+  alter table public.products
+    add constraint products_video_url_length
+    check (video_url is null or char_length(video_url) <= 300);
+exception when duplicate_object then null;
+end $$;
 
 -- Local selling control (see supabase/local-selling.sql for the full migration).
 alter table public.products
@@ -1034,7 +1047,7 @@ grant select (
   created_at, updated_at,
   selling_type, local_city, local_delivery_type, local_radius,
   delivery_charge, show_address_publicly,
-  focus_keyword, seo_title, seo_description, tags
+  focus_keyword, seo_title, seo_description, tags, video_url
 ) on table public.products to anon;
 
 -- Same treatment for the store's default pickup address.

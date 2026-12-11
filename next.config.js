@@ -53,6 +53,12 @@ const nextConfig = {
         hostname: '*.supabase.in',
         pathname: '/storage/v1/object/public/**',
       },
+      // YouTube video thumbnails used by the product gallery and product cards.
+      {
+        protocol: 'https',
+        hostname: 'i.ytimg.com',
+        pathname: '/vi/**',
+      },
     ],
     formats: ['image/avif', 'image/webp'],
   },

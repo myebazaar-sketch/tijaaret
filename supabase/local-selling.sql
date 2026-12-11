@@ -126,7 +126,9 @@ grant select (
   is_halal, is_veg, is_alcohol_free, certification_note,
   approval_status, rejection_note, is_approved, is_active,
   created_at, updated_at,
-  selling_type, local_city, local_delivery_type, local_radius, show_address_publicly
+  selling_type, local_city, local_delivery_type, local_radius, show_address_publicly,
+  delivery_charge,
+  focus_keyword, seo_title, seo_description, tags, video_url
 ) on table public.products to anon;
 
 -- Same treatment for the store's default pickup address.

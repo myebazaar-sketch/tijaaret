@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { discountPercent, formatPrice, primaryImage } from '@/lib/utils';
+import { youtubeThumbnailUrl } from '@/lib/youtube';
 import { ProductBadges } from '@/components/product/ProductBadges';
 import type { ProductWithRelations } from '@/lib/types';
 
@@ -9,7 +10,8 @@ import type { ProductWithRelations } from '@/lib/types';
  * The whole card is one <a>, which is friendlier for crawlers than nested links.
  */
 export function ProductCard({ product }: { product: ProductWithRelations }) {
-  const image = primaryImage(product.images);
+  const videoThumbnail = youtubeThumbnailUrl(product.video_url);
+  const image = primaryImage(product.images) ?? videoThumbnail;
   const href = `/product/${product.slug}`;
   const off = discountPercent(Number(product.price), product.mrp ? Number(product.mrp) : null);
   const outOfStock = product.stock <= 0;
@@ -37,6 +39,11 @@ export function ProductCard({ product }: { product: ProductWithRelations }) {
         {outOfStock && (
           <span className="badge absolute right-2 top-2 bg-stone-800/85 text-white">
             Out of stock
+          </span>
+        )}
+        {videoThumbnail && (
+          <span className="badge absolute bottom-2 left-2 gap-1 bg-black/70 text-white">
+            <span aria-hidden>▶</span> Video
           </span>
         )}
       </Link>

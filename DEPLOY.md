@@ -69,6 +69,7 @@ and `.vercel/`. **Never commit real keys.**
      seller-controlled SEO columns to `products`.
    - Enabling Google sign-in? Also run `supabase/google-auth.sql` once to add
      `profiles.email` and Google metadata handling.
+   - Adding YouTube product videos? Also run `supabase/product-video.sql` once.
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`
    (public read, owner-scoped writes). Confirm all three exist.
 5. **Authentication → Providers**

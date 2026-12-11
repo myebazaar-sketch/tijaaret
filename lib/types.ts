@@ -121,6 +121,8 @@ export interface Product {
   seo_description: string | null;
   /** Related search phrases, e.g. ["attar for men", "long lasting attar"]. */
   tags: string[] | null;
+  /** Optional YouTube video (normal, Shorts or embed link). */
+  video_url: string | null;
   /** Where this listing can be bought (all_india by default). */
   selling_type: SellingType;
   local_city: string | null;
@@ -321,6 +323,8 @@ export interface ProductInput {
   seoTitle: string;
   seoDescription: string;
   tags: string[];
+  /** Optional YouTube watch / Shorts / embed URL. */
+  videoUrl: string;
   // ---------------------------- Local selling ----------------------------
   /** Local selling control — see `SellingType`. */
   sellingType: SellingType;

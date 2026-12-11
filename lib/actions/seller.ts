@@ -23,6 +23,7 @@ import { needsLocalDetails } from '@/lib/local';
 import { SELLER_TRANSITIONS } from '@/lib/order-flow';
 import { plainTextFromHtml, sanitizeProductHtml } from '@/lib/rich-text';
 import { slugify } from '@/lib/utils';
+import { parseYouTubeId, youtubeWatchUrl } from '@/lib/youtube';
 import type {
   ActionResult,
   OrderStatus,
@@ -327,6 +328,8 @@ const productSchema = z.object({
     .max(5, 'Add up to 5 tags.')
     .optional()
     .default([]),
+  /** Optional YouTube watch / Shorts / embed URL. */
+  videoUrl: z.string().trim().max(300).optional().default(''),
   images: z
     .array(z.string().trim().url('Image URL is invalid.'))
     .min(1, 'Add at least one product image.')
@@ -362,6 +365,14 @@ const productSchema = z.object({
   showAddressPublicly: z.boolean().optional().default(false),
   id: z.string().uuid().optional(),
 }).superRefine((data, ctx) => {
+  if (data.videoUrl && !parseYouTubeId(data.videoUrl)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['videoUrl'],
+      message: 'Paste a valid YouTube video or Shorts link.',
+    });
+  }
+
   // "All India" means no local rules at all: the extra fields are ignored.
   if (!needsLocalDetails(data.sellingType)) return;
 
@@ -430,6 +441,7 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     seo_title: data.seoTitle || null,
     seo_description: data.seoDescription || null,
     tags: data.tags.length > 0 ? data.tags : null,
+    video_url: youtubeWatchUrl(data.videoUrl),
     images: data.images,
     attributes,
     is_halal: data.isHalal,

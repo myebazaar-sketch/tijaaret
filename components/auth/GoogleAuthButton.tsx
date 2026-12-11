@@ -20,6 +20,21 @@ interface GoogleAuthButtonProps {
   className?: string;
 }
 
+/**
+ * Canonical OAuth return URL.
+ *
+ * Production uses NEXT_PUBLIC_SITE_URL (https://tijaaret.com). Localhost keeps
+ * the current origin so development does not bounce to production.
+ */
+function oauthRedirectUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_SITE_URL ?? '').trim().replace(/\/+$/, '');
+  const { origin, hostname } = window.location;
+  const isLocal =
+    hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  const base = !isLocal && configured ? configured : origin;
+  return `${base}/auth/callback`;
+}
+
 function GoogleMark() {
   return (
     <svg viewBox="0 0 18 18" aria-hidden className="h-5 w-5 shrink-0">
@@ -78,7 +93,8 @@ export function GoogleAuthButton({
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          // Always return to OUR callback — never to *.supabase.co.
+          redirectTo: oauthRedirectUrl(),
           queryParams: { prompt: 'select_account' },
         },
       });

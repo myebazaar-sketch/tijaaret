@@ -26,6 +26,7 @@ import {
   needsLocalDetails,
 } from '@/lib/local';
 import { formatPrice, slugify } from '@/lib/utils';
+import { parseYouTubeId, youtubeThumbnailUrl } from '@/lib/youtube';
 import { RichTextEditor } from '@/components/seller/RichTextEditor';
 import { ProductSeoSection } from '@/components/seller/ProductSeoSection';
 import { SeoScoreCard } from '@/components/seller/SeoScoreCard';
@@ -106,6 +107,7 @@ export function ProductForm({
 
   const [existingImages, setExistingImages] = useState<string[]>(product?.images ?? []);
   const [newFiles, setNewFiles] = useState<{ file: File; preview: string }[]>([]);
+  const [videoUrl, setVideoUrl] = useState(product?.video_url ?? '');
 
   // ------------------------- Local selling control -------------------------
   const [sellingType, setSellingType] = useState<SellingType>(
@@ -279,6 +281,10 @@ export function ProductForm({
       setError('SEO description must be 160 characters or less.');
       return;
     }
+    if (videoUrl.trim() && !parseYouTubeId(videoUrl)) {
+      setError('Paste a valid YouTube video or Shorts link.');
+      return;
+    }
 
     startTransition(async () => {
       try {
@@ -309,6 +315,7 @@ export function ProductForm({
           seoTitle,
           seoDescription,
           tags,
+          videoUrl,
           images,
           attributes: cleanAttributes,
           isHalal: food ? isHalal : false,
@@ -574,6 +581,67 @@ export function ProductForm({
               </label>
             )}
           </div>
+
+          {/* ------------------------- YouTube video ------------------------- */}
+          <div className="mt-6 rounded-xl border border-stone-200 bg-stone-50 p-4">
+            <label htmlFor="videoUrl" className="label">
+              YouTube video (optional)
+            </label>
+            <input
+              id="videoUrl"
+              value={videoUrl}
+              onChange={(event) => setVideoUrl(event.target.value)}
+              className={`input ${videoUrl.trim() && !parseYouTubeId(videoUrl) ? 'border-red-500' : ''}`}
+              placeholder="https://www.youtube.com/watch?v=… or https://youtube.com/shorts/…"
+              maxLength={300}
+            />
+            <p className="mt-1 text-xs text-ink-mute">
+              Normal videos and Shorts both work. The video appears inside the product image area,
+              with its own thumbnail.
+            </p>
+            {videoUrl.trim() && !parseYouTubeId(videoUrl) && (
+              <p className="mt-1 text-xs text-red-600" role="alert">
+                Paste a valid YouTube video or Shorts link.
+              </p>
+            )}
+
+            {parseYouTubeId(videoUrl) && youtubeThumbnailUrl(videoUrl) && (
+              <div className="mt-3 flex items-center gap-3 rounded-lg border border-stone-200 bg-white p-2">
+                <span className="relative h-16 w-28 shrink-0 overflow-hidden rounded bg-stone-100">
+                  <Image
+                    src={youtubeThumbnailUrl(videoUrl) as string}
+                    alt="YouTube video thumbnail"
+                    fill
+                    sizes="112px"
+                    className="object-cover"
+                  />
+                  <span
+                    className="absolute inset-0 grid place-items-center bg-black/20"
+                    aria-hidden
+                  >
+                    <span className="grid h-7 w-7 place-items-center rounded-full bg-white/90 text-[10px] text-ink">
+                      ▶
+                    </span>
+                  </span>
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-ink">Video ready</span>
+                  <span className="block truncate text-xs text-ink-mute">
+                    youtu.be/{parseYouTubeId(videoUrl)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setVideoUrl('')}
+                    className="mt-1 text-xs font-semibold text-red-600 hover:underline"
+                  >
+                    Remove video
+                  </button>
+                </span>
+              </div>
+            )}
+            {err('videoUrl')}
+          </div>
+
           {err('images')}
         </section>
 

@@ -150,6 +150,9 @@ Existing projects enabling Google sign-in should run `supabase/google-auth.sql`
 once. It adds `profiles.email` and teaches the signup trigger about Google’s
 `full_name` / `avatar_url` metadata.
 
+Existing projects adding product videos should run `supabase/product-video.sql`
+once. It adds the optional `products.video_url` column used by the gallery.
+
 **Indexes:** unique on `sellers.store_slug`, `categories.slug`, `products.slug`;
 B-tree on `products.seller_id`, `products.category_id`, `orders.buyer_id`,
 `orders.seller_id`, `order_items.order_id/product_id`, `reviews.product_id`;
