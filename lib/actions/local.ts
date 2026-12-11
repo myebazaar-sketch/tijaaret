@@ -17,6 +17,7 @@
  */
 
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
+import { createSupabaseAdminClient } from '@/lib/supabaseAdmin';
 import { getCurrentUser } from '@/lib/auth/session';
 import { isSupabaseConfigured } from '@/lib/env';
 import { deliveryTypeLabel, maskPhone, radiusLabel } from '@/lib/local';
@@ -58,12 +59,15 @@ export async function getLocalPickupDetails(productId: string): Promise<LocalDet
     return { ok: false, requiresLogin: false, error: 'This listing could not be found.' };
   }
 
-  // The user-scoped client: RLS returns public rows only.
+  // The user-scoped client: RLS returns public rows only. The private columns
+  // (local_address / local_phone) are deliberately NOT selected here — the
+  // anonymous role has no grant for them, so selecting them would make the
+  // whole query fail for logged-out shoppers.
   const db = await createSupabaseServerClient();
   const { data, error } = await db
     .from('products')
     .select(
-      'id, selling_type, local_city, local_address, local_phone, local_delivery_type, local_radius, show_address_publicly',
+      'id, selling_type, local_city, local_delivery_type, local_radius, show_address_publicly',
     )
     .eq('id', productId)
     .eq('is_approved', true)
@@ -75,8 +79,6 @@ export async function getLocalPickupDetails(productId: string): Promise<LocalDet
         id: string;
         selling_type: 'all_india' | 'local_only';
         local_city: string | null;
-        local_address: string | null;
-        local_phone: string | null;
         local_delivery_type: string | null;
         local_radius: string | null;
         show_address_publicly: boolean;
@@ -92,7 +94,32 @@ export async function getLocalPickupDetails(productId: string): Promise<LocalDet
     return { ok: false, requiresLogin: true, error: 'Login to see pickup address' };
   }
 
-  if (!product.local_address) {
+  // The authorisation decision is made above. The private columns then come
+  // from the service-role client because the anonymous role cannot read them
+  // even when the seller opted into public pickup details.
+  let privateDb = db;
+  try {
+    privateDb = createSupabaseAdminClient();
+  } catch {
+    // No service-role key (e.g. preview): a signed-in user can still read the
+    // columns through their own session.
+  }
+
+  const { data: privateRow, error: privateError } = await privateDb
+    .from('products')
+    .select('local_address, local_phone')
+    .eq('id', productId)
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  const pickup = privateRow as { local_address: string | null; local_phone: string | null } | null;
+
+  if (privateError || !pickup) {
+    return { ok: false, requiresLogin: false, error: 'Pickup details are not available for this listing.' };
+  }
+
+  if (!pickup.local_address) {
     return { ok: false, requiresLogin: false, error: 'The seller has not shared a pickup address yet.' };
   }
 
@@ -100,8 +127,8 @@ export async function getLocalPickupDetails(productId: string): Promise<LocalDet
     ok: true,
     data: {
       localCity: product.local_city ?? '',
-      localAddress: product.local_address,
-      localPhoneMasked: maskPhone(product.local_phone),
+      localAddress: pickup.local_address,
+      localPhoneMasked: maskPhone(pickup.local_phone),
       deliveryLabel: deliveryTypeLabel(product.local_delivery_type),
       radiusLabel: radiusLabel(product.local_radius),
     },

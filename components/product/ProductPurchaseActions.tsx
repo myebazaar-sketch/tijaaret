@@ -21,11 +21,13 @@ export function ProductPurchaseActions({
   stock,
   sellingType,
   localCity,
+  showAddressPublicly,
 }: {
   product: CartProductInput;
   stock: number;
   sellingType: SellingType;
   localCity: string | null;
+  showAddressPublicly: boolean;
 }) {
   const [viewer, setViewer] = useState<LocalViewerState | null>(null);
 
@@ -56,6 +58,7 @@ export function ProductPurchaseActions({
         productSlug={product.slug}
         sellingType={sellingType}
         localCity={localCity}
+        showAddressPublicly={showAddressPublicly}
         viewer={viewer}
       />
       <AddToCartButtons product={product} stock={stock} buyNowBlocked={buyNowBlocked} />

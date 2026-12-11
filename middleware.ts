@@ -123,7 +123,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // ---------------- already signed in ----------------
-  if (user && pathname === '/login') {
+  if (user && (pathname === '/login' || pathname === '/signup')) {
     const { data: profile } = await supabase
       .from('profiles')
       .select('role')

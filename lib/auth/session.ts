@@ -28,11 +28,24 @@ export const getCurrentProfile = cache(async (): Promise<Profile | null> => {
   if (!user) return null;
 
   const supabase = await createSupabaseServerClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('profiles')
-    .select('id, role, name, phone, avatar, created_at, updated_at')
+    .select('id, role, email, name, phone, avatar, created_at, updated_at')
     .eq('id', user.id)
     .maybeSingle();
+
+  if (error?.code === '42703') {
+    // profiles.email is added by supabase/google-auth.sql. Until it is applied,
+    // keep the account screens working with the original columns.
+    const fallback = await supabase
+      .from('profiles')
+      .select('id, role, name, phone, avatar, created_at, updated_at')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const row = fallback.data as Omit<Profile, 'email'> | null;
+    return row ? { ...row, email: null } : null;
+  }
 
   return (data as Profile | null) ?? null;
 });

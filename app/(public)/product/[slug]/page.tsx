@@ -215,6 +215,7 @@ export default async function ProductPage({ params }: PageProps) {
               stock={product.stock}
               sellingType={product.selling_type}
               localCity={product.local_city}
+              showAddressPublicly={product.show_address_publicly}
               product={{
                 id: product.id,
                 name: product.name,

@@ -59,6 +59,7 @@ create table if not exists public.profiles (
   id          uuid primary key references auth.users (id) on delete cascade,
   role        text not null default 'buyer'
               constraint profiles_role_check check (role in ('admin', 'seller', 'buyer')),
+  email       text,
   name        text,
   phone       text,
   avatar      text,                 -- public URL in the `avatars` storage bucket
@@ -336,6 +337,9 @@ alter table public.sellers
   add column if not exists commission_rate numeric(5,2) not null default 8,
   add column if not exists rejection_note text;
 
+alter table public.profiles
+  add column if not exists email text;
+
 alter table public.products
   add column if not exists short_description  text,  add column if not exists attributes         jsonb not null default '{}'::jsonb,
   add column if not exists is_halal           boolean not null default false,
@@ -549,19 +553,30 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  insert into public.profiles (id, name, phone, avatar, role)
+  insert into public.profiles (id, email, name, phone, avatar, role)
   values (
     new.id,
-    nullif(new.raw_user_meta_data ->> 'name', ''),
+    new.email,
+    nullif(coalesce(
+      new.raw_user_meta_data ->> 'name',
+      new.raw_user_meta_data ->> 'full_name'
+    ), ''),
     nullif(coalesce(new.raw_user_meta_data ->> 'phone', new.phone), ''),
-    nullif(new.raw_user_meta_data ->> 'avatar_url', ''),
+    nullif(coalesce(
+      new.raw_user_meta_data ->> 'avatar_url',
+      new.raw_user_meta_data ->> 'picture'
+    ), ''),
     -- Users may only self-assign 'seller'. 'admin' is granted manually.
     case
       when new.raw_user_meta_data ->> 'role' = 'seller' then 'seller'
       else 'buyer'
     end
   )
-  on conflict (id) do nothing;
+  on conflict (id) do update set
+    email  = coalesce(public.profiles.email, excluded.email),
+    name   = coalesce(public.profiles.name, excluded.name),
+    phone  = coalesce(public.profiles.phone, excluded.phone),
+    avatar = coalesce(public.profiles.avatar, excluded.avatar);
 
   return new;
 end;

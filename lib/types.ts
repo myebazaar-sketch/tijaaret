@@ -48,6 +48,7 @@ export type PaymentMethod = 'cod' | 'upi' | 'card' | 'netbanking';
 export interface Profile {
   id: string;
   role: UserRole;
+  email: string | null;
   name: string | null;
   phone: string | null;
   avatar: string | null;

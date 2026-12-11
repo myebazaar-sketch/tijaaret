@@ -5,6 +5,8 @@ import { requireUser, getCurrentSeller } from '@/lib/auth/session';
 import { noIndexMetadata } from '@/lib/seo';
 import { env } from '@/lib/env';
 import { StoreRegisterForm } from '@/components/seller/StoreRegisterForm';
+import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
+import { AuthDivider } from '@/components/auth/AuthDivider';
 
 export const metadata: Metadata = noIndexMetadata(
   'Open your store',
@@ -45,7 +47,22 @@ export default async function SellerRegisterPage() {
         24 hours. You can prepare products while you wait.
       </p>
 
-      <div className="mt-8">
+      <section className="card mt-8 p-5">
+        <h2 className="text-base font-bold text-ink">Register Store with Google</h2>
+        <p className="mt-1 text-xs leading-relaxed text-ink-mute">
+          Verify your business email with Google, then complete your store details below.
+        </p>
+        <GoogleAuthButton
+          className="mt-4"
+          label="Register Store with Google"
+          intent="seller"
+          next="/seller/register"
+        />
+      </section>
+
+      <AuthDivider />
+
+      <div>
         <StoreRegisterForm
           userId={user.id}
           email={user.email ?? ''}

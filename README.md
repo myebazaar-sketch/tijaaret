@@ -40,7 +40,8 @@ tijaaret/
 │   │   ├── search/page.tsx              # "/search?q="
 │   │   └── seller/[store_slug]/page.tsx # "/seller/[store_slug]"  (public storefront)
 │   ├── (auth)/
-│   │   └── login/page.tsx               # "/login"
+│   │   ├── login/page.tsx               # "/login"
+│   │   └── signup/page.tsx              # "/signup"
 │   ├── (buyer)/
 │   │   ├── layout.tsx                   # account chrome + sidebar (auth-guarded)
 │   │   ├── account/page.tsx             # "/account"           — buyer dashboard
@@ -113,7 +114,8 @@ It is dead code kept only for reference — delete it once you no longer need it
 | `/seller/[store_slug]`     | SSG + ISR (10 min)              | ✅        | Storefront                                 |
 | `/product/[slug]`          | SSG + ISR (15 min)              | ✅        | Product detail (Product JSON-LD)           |
 | `/search?q=`               | Dynamic                         | ❌ noindex | Search results (thin/duplicate risk)       |
-| `/login`                   | Dynamic                         | ❌        | Email / phone OTP                          |
+| `/login`                   | Dynamic                         | ❌        | Email / phone OTP + Google                 |
+| `/signup`                  | Dynamic                         | ❌        | Create account with OTP or Google          |
 | `/account`                 | Dynamic, auth-guarded           | ❌        | Buyer dashboard (stats + recent orders)    |
 | `/account/profile`         | Dynamic, auth-guarded           | ❌        | Name, mobile number, avatar                |
 | `/account/addresses`       | Dynamic, auth-guarded           | ❌        | Address book + default address             |
@@ -143,6 +145,10 @@ Existing projects created before the address book was added should also run
 Existing projects created before product SEO fields were added should run
 `supabase/product-seo.sql` once. It adds `focus_keyword`, `seo_title`,
 `seo_description` and `tags` to `products` and keeps them publicly readable.
+
+Existing projects enabling Google sign-in should run `supabase/google-auth.sql`
+once. It adds `profiles.email` and teaches the signup trigger about Google’s
+`full_name` / `avatar_url` metadata.
 
 **Indexes:** unique on `sellers.store_slug`, `categories.slug`, `products.slug`;
 B-tree on `products.seller_id`, `products.category_id`, `orders.buyer_id`,

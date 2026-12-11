@@ -67,6 +67,8 @@ and `.vercel/`. **Never commit real keys.**
      address book (fresh installs already include it in `schema.sql`).
    - Upgrading an existing database? Also run `supabase/product-seo.sql` once to add the
      seller-controlled SEO columns to `products`.
+   - Enabling Google sign-in? Also run `supabase/google-auth.sql` once to add
+     `profiles.email` and Google metadata handling.
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`
    (public read, owner-scoped writes). Confirm all three exist.
 5. **Authentication → Providers**

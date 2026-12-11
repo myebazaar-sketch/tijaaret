@@ -10,7 +10,7 @@
  * visitor.
  */
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { getLocalPickupDetails } from '@/lib/actions/local';
 import { citySlug, citiesMatch } from '@/lib/local';
@@ -21,6 +21,8 @@ export interface LocalSellingBoxProps {
   productSlug: string;
   sellingType: SellingType;
   localCity: string | null;
+  /** Seller opted into showing the pickup point to logged-out shoppers. */
+  showAddressPublicly: boolean;
   /** Resolved by the parent after mount; null while loading. */
   viewer: LocalViewerState | null;
 }
@@ -36,10 +38,43 @@ export function LocalSellingBox({
   productSlug,
   sellingType,
   localCity,
+  showAddressPublicly,
   viewer,
 }: LocalSellingBoxProps) {
   const [details, setDetails] = useState<DetailsState>({ status: 'idle' });
   const [pending, startTransition] = useTransition();
+  const autoRequested = useRef(false);
+
+  // Show the address without an extra click when the viewer is allowed to see
+  // it: signed-in buyers always, logged-out shoppers only when the seller
+  // opted into public pickup details.
+  useEffect(() => {
+    if (sellingType === 'all_india') return;
+    if (autoRequested.current || !viewer) return;
+    if (!viewer.authenticated && !showAddressPublicly) return;
+    autoRequested.current = true;
+
+    setDetails({ status: 'loading' });
+    getLocalPickupDetails(productId)
+      .then((result) => {
+        if (result.ok) {
+          setDetails({ status: 'ready', data: result.data });
+        } else {
+          setDetails({
+            status: 'error',
+            requiresLogin: result.requiresLogin,
+            message: result.error,
+          });
+        }
+      })
+      .catch(() => {
+        setDetails({
+          status: 'error',
+          requiresLogin: false,
+          message: 'We could not load the pickup details. Please try again.',
+        });
+      });
+  }, [viewer, showAddressPublicly, productId, sellingType]);
 
   if (sellingType === 'all_india') {
     return (
