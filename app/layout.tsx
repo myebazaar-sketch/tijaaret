@@ -1,8 +1,17 @@
 import type { Metadata, Viewport } from 'next';
+import { Poppins } from 'next/font/google';
 import { env, getSiteUrl } from '@/lib/env';
 import { CartProvider } from '@/context/CartContext';
 import { OrganizationJsonLd } from '@/components/JsonLd';
 import './globals.css';
+
+/** Wordmark font — matches the geometric sans used in the logo. */
+const brandFont = Poppins({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-brand',
+  display: 'swap',
+});
 
 /**
  * Root layout.
@@ -97,7 +106,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en-IN" suppressHydrationWarning>
+    <html lang="en-IN" suppressHydrationWarning className={brandFont.variable}>
       <body>
         {/* Cart state is client-side (localStorage) and shared by the header
             badge, /cart and /checkout — so the provider wraps the whole app. */}

@@ -28,6 +28,37 @@ const PRODUCT_WITH_RELATIONS = `
   category:categories!products_category_id_fkey ( id, name, slug )
 `;
 
+/** SEO columns added by supabase/product-seo.sql. */
+const PRODUCT_SEO_COLUMNS = 'focus_keyword, seo_title, seo_description, tags';
+
+/** Detail views need the SEO fields; list views do not. */
+const PRODUCT_WITH_RELATIONS_SEO = PRODUCT_WITH_RELATIONS.replace(
+  'certification_note,',
+  `certification_note, ${PRODUCT_SEO_COLUMNS},`,
+);
+
+/** True before supabase/product-seo.sql has been applied. */
+function missingSeoColumns(error: { code?: string; message?: string } | null): boolean {
+  return Boolean(
+    error &&
+      (error.code === '42703' ||
+        /column products\.(focus_keyword|seo_title|seo_description|tags) does not exist/i.test(
+          error.message ?? '',
+        )),
+  );
+}
+
+/** Rows returned without the SEO columns still satisfy the app's contract. */
+function withSeoDefaults(row: Record<string, unknown>): ProductWithRelations {
+  return {
+    focus_keyword: null,
+    seo_title: null,
+    seo_description: null,
+    tags: null,
+    ...row,
+  } as ProductWithRelations;
+}
+
 /** Columns for the seller's own rows (owner-only, includes the private fields). */
 const PRODUCT_SELLER_COLUMNS = `
   id, seller_id, category_id, name, slug, short_description, description,
@@ -38,6 +69,11 @@ const PRODUCT_SELLER_COLUMNS = `
   approval_status, rejection_note, is_approved, is_active, created_at, updated_at,
   category:categories!products_category_id_fkey ( id, name, slug )
 `;
+
+const PRODUCT_SELLER_COLUMNS_SEO = PRODUCT_SELLER_COLUMNS.replace(
+  'certification_note,',
+  `certification_note, ${PRODUCT_SEO_COLUMNS},`,
+);
 
 export type ProductSort = 'newest' | 'price-asc' | 'price-desc';
 
@@ -112,15 +148,28 @@ export async function getProductBySlug(slug: string): Promise<ProductWithRelatio
 
   const { data, error } = await db
     .from('products')
-    .select(PRODUCT_WITH_RELATIONS)
+    .select(PRODUCT_WITH_RELATIONS_SEO)
     .eq('slug', slug)
     .eq('is_approved', true)
     .eq('is_active', true)
     .maybeSingle();
 
   if (error) {
-    console.error('[products.getProductBySlug]', error.message);
-    return null;
+    if (!missingSeoColumns(error)) {
+      console.error('[products.getProductBySlug]', error.message);
+      return null;
+    }
+
+    const fallback = await db
+      .from('products')
+      .select(PRODUCT_WITH_RELATIONS)
+      .eq('slug', slug)
+      .eq('is_approved', true)
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (fallback.error || !fallback.data) return null;
+    return withSeoDefaults(fallback.data as Record<string, unknown>);
   }
 
   return (data as unknown as ProductWithRelations | null) ?? null;
@@ -357,13 +406,24 @@ export async function getSellerProductById(
 ): Promise<ProductWithRelations | null> {
   const { data, error } = await db
     .from('products')
-    .select(PRODUCT_SELLER_COLUMNS)
+    .select(PRODUCT_SELLER_COLUMNS_SEO)
     .eq('id', productId)
     .maybeSingle();
 
   if (error) {
-    console.error('[products.getSellerProductById]', error.message);
-    return null;
+    if (!missingSeoColumns(error)) {
+      console.error('[products.getSellerProductById]', error.message);
+      return null;
+    }
+
+    const fallback = await db
+      .from('products')
+      .select(PRODUCT_SELLER_COLUMNS)
+      .eq('id', productId)
+      .maybeSingle();
+
+    if (fallback.error || !fallback.data) return null;
+    return withSeoDefaults(fallback.data as Record<string, unknown>);
   }
 
   return (data as unknown as ProductWithRelations | null) ?? null;

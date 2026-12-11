@@ -3,7 +3,6 @@ import Link from 'next/link';
 import { noIndexMetadata } from '@/lib/seo';
 import { env } from '@/lib/env';
 import { OtpLoginForm } from '@/components/auth/OtpLoginForm';
-import { BrandLogo } from '@/components/site/BrandLogo';
 
 export const metadata: Metadata = noIndexMetadata(
   'Sign in',
@@ -23,10 +22,14 @@ export default async function LoginPage({ searchParams }: PageProps) {
     <div className="grid min-h-screen lg:grid-cols-2">
       {/* Brand panel */}
       <div className="hidden flex-col justify-between bg-brand-700 p-12 text-white lg:flex">
-        <Link href="/" className="text-lg font-bold">
-          {env.siteName}
-        </Link>
+        <div />
         <div>
+          <Link
+            href="/"
+            className="font-brand mb-8 inline-block text-3xl font-semibold tracking-tight text-white"
+          >
+            {env.siteName}.com
+          </Link>
           <h1 className="text-3xl font-bold leading-tight">
             One code. No passwords to remember.
           </h1>
@@ -41,14 +44,6 @@ export default async function LoginPage({ searchParams }: PageProps) {
       {/* Form panel */}
       <div className="flex flex-col items-center justify-center px-4 py-16">
         <div className="w-full max-w-md">
-          <Link
-            href="/"
-            className="mb-8 flex justify-center"
-            aria-label={`${env.siteName} home`}
-          >
-            <BrandLogo className="h-16 sm:h-20" />
-          </Link>
-
           <h2 className="text-center text-2xl font-bold tracking-tight text-ink">
             Sign in or create account
           </h2>

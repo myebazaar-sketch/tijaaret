@@ -141,6 +141,11 @@ create table if not exists public.products (
                       constraint products_is_veg_check check (is_veg in ('veg', 'non_veg', 'na')),
   is_alcohol_free     boolean not null default false,
   certification_note  text,
+  -- Seller-controlled keyword targeting (see supabase/product-seo.sql).
+  focus_keyword       text,
+  seo_title           text,
+  seo_description     text,
+  tags                text[],
   -- Local selling control. local_address / local_phone are never granted to
   -- the anon role (see "Column-level privileges" at the end of this file).
   selling_type          text not null default 'all_india'
@@ -172,7 +177,13 @@ create table if not exists public.products (
   is_active           boolean not null default true,
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
-  constraint products_slug_format check (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$')
+  constraint products_slug_format check (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
+  constraint products_seo_title_length
+    check (seo_title is null or char_length(seo_title) <= 60),
+  constraint products_seo_description_length
+    check (seo_description is null or char_length(seo_description) <= 160),
+  constraint products_tags_count
+    check (tags is null or array_length(tags, 1) is null or array_length(tags, 1) <= 5)
 );
 
 -- Orders are per-seller (a multi-seller cart becomes several order rows).
@@ -332,7 +343,11 @@ alter table public.products
   add column if not exists is_alcohol_free    boolean not null default false,
   add column if not exists certification_note text,
   add column if not exists approval_status    text not null default 'pending',
-  add column if not exists rejection_note     text;
+  add column if not exists rejection_note     text,
+  add column if not exists focus_keyword      text,
+  add column if not exists seo_title          text,
+  add column if not exists seo_description    text,
+  add column if not exists tags               text[];
 
 -- Local selling control (see supabase/local-selling.sql for the full migration).
 alter table public.products
@@ -451,6 +466,7 @@ alter table public.sellers
 
 create index if not exists products_seller_id_idx   on public.products (seller_id);
 create index if not exists products_category_id_idx on public.products (category_id);
+create index if not exists products_tags_idx        on public.products using gin (tags);
 create index if not exists addresses_user_id_idx    on public.addresses (user_id);
 -- Seller dashboard: "my products, grouped by status".
 create index if not exists products_seller_status_idx
@@ -1002,7 +1018,8 @@ grant select (
   approval_status, rejection_note, is_approved, is_active,
   created_at, updated_at,
   selling_type, local_city, local_delivery_type, local_radius,
-  delivery_charge, show_address_publicly
+  delivery_charge, show_address_publicly,
+  focus_keyword, seo_title, seo_description, tags
 ) on table public.products to anon;
 
 -- Same treatment for the store's default pickup address.

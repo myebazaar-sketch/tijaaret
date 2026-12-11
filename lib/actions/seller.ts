@@ -21,6 +21,7 @@ import { getCurrentSeller, getCurrentUser } from '@/lib/auth/session';
 import { emailOrderStatus, emailOrderTracking } from '@/lib/email/order-emails';
 import { needsLocalDetails } from '@/lib/local';
 import { SELLER_TRANSITIONS } from '@/lib/order-flow';
+import { plainTextFromHtml, sanitizeProductHtml } from '@/lib/rich-text';
 import { slugify } from '@/lib/utils';
 import type {
   ActionResult,
@@ -272,14 +273,60 @@ export async function updateStoreSettings(
 /*  3. Products                                                               */
 /* -------------------------------------------------------------------------- */
 
+/** Live availability check used by the product form's URL field (debounced). */
+export async function checkProductSlug(
+  rawSlug: string,
+  excludeProductId?: string,
+): Promise<{ available: boolean; slug: string }> {
+  const slug = slugify(rawSlug ?? '');
+  if (!isSupabaseConfigured || !slug) return { available: false, slug };
+
+  const db = privilegedClient() ?? (await createSupabaseServerClient());
+  const { data, error } = await db
+    .from('products')
+    .select('id, slug')
+    .eq('slug', slug)
+    .limit(5);
+
+  if (error) return { available: false, slug };
+
+  const clash = ((data ?? []) as { id: string }[]).some(
+    (row) => row.id !== excludeProductId,
+  );
+
+  return { available: !clash, slug };
+}
+
 const productSchema = z.object({
   name: z.string().trim().min(3, 'Product name must be at least 3 characters.').max(140),
+  /** Editable URL slug. Empty = derive from the name. */
+  slug: z.string().trim().max(120).optional().default(''),
   categoryId: z.string().uuid('Choose a category.'),
   price: z.coerce.number().min(0, 'Price cannot be negative.'),
   mrp: z.coerce.number().min(0, 'MRP cannot be negative.').nullable(),
   stock: z.coerce.number().int('Stock must be a whole number.').min(0, 'Stock cannot be negative.'),
   shortDescription: z.string().trim().max(200).optional().default(''),
-  description: z.string().trim().max(8000).optional().default(''),
+  /** Sanitised HTML from the rich-text editor. */
+  description: z.string().trim().max(20000).optional().default(''),
+  // ------------------------------- SEO -----------------------------------
+  focusKeyword: z.string().trim().max(80).optional().default(''),
+  seoTitle: z
+    .string()
+    .trim()
+    .max(60, 'SEO title must be 60 characters or less.')
+    .optional()
+    .default(''),
+  seoDescription: z
+    .string()
+    .trim()
+    .max(160, 'SEO description must be 160 characters or less.')
+    .optional()
+    .default(''),
+  tags: z
+    .array(z.string().trim().min(1, 'Tags cannot be empty.').max(40, 'Keep tags under 40 characters.'))
+    .max(5, 'Add up to 5 tags.')
+    .optional()
+    .default([]),
   images: z
     .array(z.string().trim().url('Image URL is invalid.'))
     .min(1, 'Add at least one product image.')
@@ -367,6 +414,10 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     Object.entries(data.attributes ?? {}).filter(([, value]) => value.trim() !== ''),
   );
 
+  // Seller HTML is untrusted: sanitise before it is stored or rendered.
+  const safeDescription = sanitizeProductHtml(data.description ?? '');
+  const hasDescription = plainTextFromHtml(safeDescription).length > 0;
+
   const payload = {
     name: data.name,
     category_id: data.categoryId,
@@ -374,7 +425,11 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     mrp: data.mrp,
     stock: data.stock,
     short_description: data.shortDescription || null,
-    description: data.description || null,
+    description: hasDescription ? safeDescription : null,
+    focus_keyword: data.focusKeyword || null,
+    seo_title: data.seoTitle || null,
+    seo_description: data.seoDescription || null,
+    tags: data.tags.length > 0 ? data.tags : null,
     images: data.images,
     attributes,
     is_halal: data.isHalal,
@@ -408,23 +463,83 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
   };
 
   if (data.id) {
-    // Editing keeps the existing slug (stable URLs are good for SEO) and keeps
-    // the current approval status; the trigger blocks any moderation change.
+    const { data: existing, error: existingError } = await db
+      .from('products')
+      .select('slug')
+      .eq('id', data.id)
+      .eq('seller_id', seller.id)
+      .maybeSingle();
+
+    if (existingError || !existing) {
+      return { ok: false, error: 'That product no longer exists.' };
+    }
+
+    const currentSlug = (existing as { slug: string }).slug;
+    const requestedSlug = slugify(data.slug ?? '');
+    let nextSlug = currentSlug;
+
+    if (requestedSlug && requestedSlug !== currentSlug) {
+      const taken = await slugIsTaken(
+        privilegedClient() ?? db,
+        'products',
+        'slug',
+        requestedSlug,
+      );
+      if (taken) {
+        return {
+          ok: false,
+          error: 'That product URL is already in use.',
+          fieldErrors: { slug: 'Choose a different URL — this one is already taken.' },
+        };
+      }
+      nextSlug = requestedSlug;
+    }
+
     const { error } = await db
       .from('products')
-      .update(payload)
+      .update({ ...payload, slug: nextSlug })
       .eq('id', data.id)
       .eq('seller_id', seller.id);
 
-    if (error) return { ok: false, error: error.message };
+    if (error) {
+      if (error.code === '23505') {
+        return {
+          ok: false,
+          error: 'That product URL is already in use.',
+          fieldErrors: { slug: 'Choose a different URL — this one is already taken.' },
+        };
+      }
+      return { ok: false, error: error.message };
+    }
 
     revalidatePath('/seller/dashboard/products');
     revalidatePath(`/seller/dashboard/products/${data.id}/edit`);
+    revalidatePath(`/product/${currentSlug}`);
     revalidateProductSurfaces();
     return { ok: true, data: { id: data.id } };
   }
 
-  const slug = await uniqueSlug(privilegedClient(), db, 'products', 'slug', data.name);
+  const requestedSlug = slugify(data.slug ?? '');
+  let slug: string;
+
+  if (requestedSlug) {
+    const taken = await slugIsTaken(
+      privilegedClient() ?? db,
+      'products',
+      'slug',
+      requestedSlug,
+    );
+    if (taken) {
+      return {
+        ok: false,
+        error: 'That product URL is already in use.',
+        fieldErrors: { slug: 'Choose a different URL — this one is already taken.' },
+      };
+    }
+    slug = requestedSlug;
+  } else {
+    slug = await uniqueSlug(privilegedClient(), db, 'products', 'slug', data.name);
+  }
 
   const { data: inserted, error } = await db
     .from('products')
@@ -434,7 +549,11 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
 
   if (error) {
     if (error.code === '23505') {
-      return { ok: false, error: 'A product with that name already exists. Try a different name.' };
+      return {
+        ok: false,
+        error: 'That product URL is already in use.',
+        fieldErrors: { slug: 'Choose a different URL — this one is already taken.' },
+      };
     }
     return { ok: false, error: error.message };
   }

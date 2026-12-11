@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { buildMetadata, truncate } from '@/lib/seo';
+import { buildMetadata } from '@/lib/seo';
 import { env } from '@/lib/env';
 import { getAttributeFields } from '@/lib/catalog';
 import {
@@ -13,6 +13,7 @@ import {
 import { getSellerBySlug } from '@/lib/queries/sellers';
 import { listProductReviews } from '@/lib/queries/reviews';
 import { discountPercent, formatPrice } from '@/lib/utils';
+import { boldFirstKeywordInHtml, descriptionToHtml, plainTextFromHtml } from '@/lib/rich-text';
 import { ProductCard } from '@/components/product/ProductCard';
 import { ProductGallery } from '@/components/product/ProductGallery';
 import { ProductBadges } from '@/components/product/ProductBadges';
@@ -48,18 +49,26 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   // Exact title format from the spec: "[Product Name] | [Store Name] on Tijaaret"
   const storeName = product.seller?.store_name ?? env.siteName;
+  const seoTitle = product.seo_title?.trim();
+  const fallbackTitle = `${product.name} | ${storeName} on ${env.siteName}`;
+  const description =
+    product.seo_description?.trim() ||
+    product.short_description ||
+    plainTextFromHtml(product.description) ||
+    `Buy ${product.name} online from ${storeName} on ${env.siteName}.`;
+  const keywords = [
+    product.focus_keyword?.trim(),
+    ...(product.tags ?? []).map((tag) => tag.trim()),
+  ].filter(Boolean) as string[];
 
   return buildMetadata({
-    title: `${product.name} | ${storeName} on ${env.siteName}`,
-    absoluteTitle: `${product.name} | ${storeName} on ${env.siteName}`,
-    description:
-      product.short_description ??
-      product.description ??
-      `Buy ${product.name} online from ${storeName} on ${env.siteName}.`,
+    title: fallbackTitle,
+    absoluteTitle: seoTitle || fallbackTitle,
+    description,
     path: `/product/${product.slug}`,
     image: product.images[0] ?? null,
     type: 'website',
-    keywords: [product.name, product.category?.name, storeName].filter(Boolean) as string[],
+    keywords: keywords.length > 0 ? keywords : undefined,
     modifiedTime: product.updated_at,
   });
 }
@@ -79,6 +88,15 @@ export default async function ProductPage({ params }: PageProps) {
 
   const off = discountPercent(Number(product.price), product.mrp ? Number(product.mrp) : null);
   const inStock = product.stock > 0;
+  const imageAlt = product.focus_keyword
+    ? `${product.name} - ${product.focus_keyword}`
+    : product.name;
+  const descriptionHtml = descriptionToHtml(product.description);
+  const highlightedDescription = boldFirstKeywordInHtml(
+    descriptionHtml,
+    product.focus_keyword,
+  );
+  const tags = product.tags ?? [];
 
   const attributeRows = Object.entries(product.attributes ?? {}).map(([key, value]) => ({
     label:
@@ -133,7 +151,7 @@ export default async function ProductPage({ params }: PageProps) {
 
         <div className="grid gap-10 lg:grid-cols-2">
           {/* ----------------------------- Gallery ---------------------------- */}
-          <ProductGallery images={product.images} alt={product.name} />
+          <ProductGallery images={product.images} alt={imageAlt} />
 
           {/* ------------------------------ Details -------------------------- */}
           <div>
@@ -234,9 +252,30 @@ export default async function ProductPage({ params }: PageProps) {
             {product.description && (
               <div className="mt-6 border-t border-stone-200 pt-6">
                 <h2 className="text-sm font-semibold text-ink">Product details</h2>
-                <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-soft">
-                  {truncate(product.description, 6000)}
+                <div
+                  className="rich-text mt-2"
+                  // Stored HTML is sanitised in the seller action and again here.
+                  dangerouslySetInnerHTML={{ __html: highlightedDescription }}
+                />
+              </div>
+            )}
+
+            {tags.length > 0 && (
+              <div className="mt-4 border-t border-stone-200 pt-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-mute">
+                  Related searches
                 </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {tags.map((tag) => (
+                    <Link
+                      key={tag}
+                      href={`/search?q=${encodeURIComponent(tag)}`}
+                      className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-medium text-ink-soft hover:border-brand-300 hover:text-brand-700"
+                    >
+                      {tag}
+                    </Link>
+                  ))}
+                </div>
               </div>
             )}
 

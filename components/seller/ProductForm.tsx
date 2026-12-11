@@ -12,10 +12,10 @@
  *   as `pending` review.
  */
 
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { saveProduct } from '@/lib/actions/seller';
+import { checkProductSlug, saveProduct } from '@/lib/actions/seller';
 import { BUCKETS, MAX_PRODUCT_IMAGES, uploadImages, validateImageFile } from '@/lib/storage';
 import { discountFromPrices, getAttributeFields, isFoodCategory } from '@/lib/catalog';
 import {
@@ -26,6 +26,9 @@ import {
   needsLocalDetails,
 } from '@/lib/local';
 import { formatPrice, slugify } from '@/lib/utils';
+import { RichTextEditor } from '@/components/seller/RichTextEditor';
+import { ProductSeoSection } from '@/components/seller/ProductSeoSection';
+import { SeoScoreCard } from '@/components/seller/SeoScoreCard';
 import type {
   CategorySummary,
   LocalDeliveryType,
@@ -36,6 +39,14 @@ import type {
 
 type VegChoice = 'veg' | 'non_veg' | 'na';
 
+/** Cut text at a word boundary so auto-filled SEO descriptions never end mid-word. */
+function clampText(input: string, max: number): string {
+  if (input.length <= max) return input;
+  const cut = input.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd();
+}
+
 /** Store-level defaults applied to a brand-new listing. */
 export interface SellingDefaults {
   sellingType: SellingType;
@@ -45,11 +56,13 @@ export interface SellingDefaults {
 
 export function ProductForm({
   userId,
+  storeName,
   categories,
   product,
   defaults,
 }: {
   userId: string;
+  storeName: string;
   categories: CategorySummary[];
   product?: ProductWithRelations | null;
   /** Pre-fills "where do you want to sell this product?" from store settings. */
@@ -59,6 +72,10 @@ export function ProductForm({
   const isEdit = Boolean(product);
 
   const [name, setName] = useState(product?.name ?? '');
+  const [slug, setSlug] = useState(product?.slug ?? '');
+  const [slugTouched, setSlugTouched] = useState(Boolean(product));
+  const [slugError, setSlugError] = useState<string | undefined>();
+  const [slugChecking, setSlugChecking] = useState(false);
   const [categoryId, setCategoryId] = useState(
     product?.category_id ?? categories[0]?.id ?? '',
   );
@@ -69,6 +86,16 @@ export function ProductForm({
   const [description, setDescription] = useState(product?.description ?? '');
   const [attributes, setAttributes] = useState<Record<string, string>>(
     (product?.attributes as Record<string, string> | undefined) ?? {},
+  );
+
+  // ------------------------------- SEO state --------------------------------
+  const [focusKeyword, setFocusKeyword] = useState(product?.focus_keyword ?? '');
+  const [seoTitle, setSeoTitle] = useState(product?.seo_title ?? '');
+  const [seoDescription, setSeoDescription] = useState(product?.seo_description ?? '');
+  const [tags, setTags] = useState<string[]>(product?.tags ?? []);
+  const [seoTitleTouched, setSeoTitleTouched] = useState(Boolean(product?.seo_title));
+  const [seoDescriptionTouched, setSeoDescriptionTouched] = useState(
+    Boolean(product?.seo_description),
   );
 
   const [isHalal, setIsHalal] = useState(product?.is_halal ?? false);
@@ -116,6 +143,90 @@ export function ProductForm({
   const attributeFields = useMemo(() => getAttributeFields(category?.slug), [category?.slug]);
   const food = isFoodCategory(category?.slug);
 
+  // Weight/size from the category specs is used in the auto SEO title.
+  const weight = useMemo(() => {
+    const keys = ['net_weight', 'weight', 'size', 'volume', 'quantity', 'pack_size'];
+    for (const key of keys) {
+      const value = attributes[key]?.trim();
+      if (value) return value;
+    }
+    return '';
+  }, [attributes]);
+
+  // Auto-slug until the seller edits it manually.
+  useEffect(() => {
+    if (!slugTouched) setSlug(slugify(name));
+  }, [name, slugTouched]);
+
+  // Auto SEO title: "[Product Name] - [Weight] | [Store Name] on Tijaaret".
+  useEffect(() => {
+    if (seoTitleTouched) return;
+    const productName = name.trim();
+    if (!productName) {
+      setSeoTitle('');
+      return;
+    }
+    const weightPart = weight ? ` - ${weight}` : '';
+    setSeoTitle(`${productName}${weightPart} | ${storeName} on Tijaaret`);
+  }, [name, weight, storeName, seoTitleTouched]);
+
+  // Auto SEO description with the trust-first tagline.
+  useEffect(() => {
+    if (seoDescriptionTouched) return;
+    const productName = name.trim();
+    if (!productName) {
+      setSeoDescription('');
+      return;
+    }
+    const short = shortDescription.trim().replace(/\.$/, '');
+    const text = `Buy ${productName} from ${storeName} on Tijaaret.${
+      short ? ` ${short}.` : ''
+    } COD Available. Niyat Saaf, Deal Laajawab.`;
+    setSeoDescription(clampText(text, 160));
+  }, [name, shortDescription, storeName, seoDescriptionTouched]);
+
+  // Debounced duplicate-slug check against the database.
+  useEffect(() => {
+    const value = slug.trim();
+    if (!value) {
+      // Empty means "generate from the product name" on the server.
+      setSlugError(undefined);
+      setSlugChecking(false);
+      return;
+    }
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)) {
+      setSlugError('Use lowercase letters, numbers and hyphens only.');
+      setSlugChecking(false);
+      return;
+    }
+    if (value === product?.slug) {
+      setSlugError(undefined);
+      setSlugChecking(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSlugChecking(true);
+    const timer = setTimeout(async () => {
+      try {
+        const result = await checkProductSlug(value, product?.id);
+        if (cancelled) return;
+        setSlugError(
+          result.available ? undefined : 'This URL is already used by another product.',
+        );
+      } catch {
+        if (!cancelled) setSlugError(undefined);
+      } finally {
+        if (!cancelled) setSlugChecking(false);
+      }
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [slug, product?.id, product?.slug]);
+
   const discount = discountFromPrices(Number(price) || 0, mrp ? Number(mrp) : null);
   const totalImages = existingImages.length + newFiles.length;
 
@@ -156,6 +267,19 @@ export function ProductForm({
     setError(null);
     setFieldErrors({});
 
+    if (slugError) {
+      setError(slugError);
+      return;
+    }
+    if (seoTitle.trim().length > 60) {
+      setError('SEO title must be 60 characters or less.');
+      return;
+    }
+    if (seoDescription.trim().length > 160) {
+      setError('SEO description must be 160 characters or less.');
+      return;
+    }
+
     startTransition(async () => {
       try {
         const uploaded = await uploadImages(
@@ -174,12 +298,17 @@ export function ProductForm({
         const result = await saveProduct({
           id: product?.id,
           name,
+          slug,
           categoryId,
           price: Number(price) || 0,
           mrp: mrp ? Number(mrp) : null,
           stock: Number(stock) || 0,
           shortDescription,
           description,
+          focusKeyword,
+          seoTitle,
+          seoDescription,
+          tags,
           images,
           attributes: cleanAttributes,
           isHalal: food ? isHalal : false,
@@ -242,18 +371,6 @@ export function ProductForm({
             </div>
 
             <div>
-              <span className="label">Product URL</span>
-              <p className="rounded-lg bg-stone-50 px-3 py-2 font-mono text-xs text-ink-mute">
-                tijaaret.com/product/{product?.slug ?? (slugify(name) || 'product-name')}
-              </p>
-              <p className="mt-1 text-xs text-ink-mute">
-                {isEdit
-                  ? 'The URL never changes after publishing — that keeps the listing’s search ranking.'
-                  : 'Generated automatically. Duplicates get a numeric suffix.'}
-              </p>
-            </div>
-
-            <div>
               <label htmlFor="categoryId" className="label">
                 Category
               </label>
@@ -299,22 +416,48 @@ export function ProductForm({
               <label htmlFor="description" className="label">
                 Full description
               </label>
-              <textarea
-                id="description"
+              <RichTextEditor
                 value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                rows={8}
-                className="input resize-y"
-                placeholder="Materials, dimensions, care instructions, what makes it different…"
-                maxLength={8000}
+                onChange={setDescription}
+                placeholder="Describe your product… Benefits, How to Use, Ingredients, etc."
               />
               <p className="mt-1 text-xs text-ink-mute">
-                This text is used for the SEO description. Plain text — no HTML.
+                Use headings and bullet points — buyers can scan benefits, usage and ingredients.
               </p>
               {err('description')}
             </div>
           </div>
         </section>
+
+        {/* ------------------------------- SEO ------------------------------- */}
+        <ProductSeoSection
+          name={name}
+          categoryName={category?.name ?? ''}
+          storeName={storeName}
+          weight={weight}
+          slug={slug}
+          onSlugChange={(value) => {
+            setSlugTouched(true);
+            setSlugError(undefined);
+            setSlug(value);
+          }}
+          slugError={slugError}
+          slugChecking={slugChecking}
+          focusKeyword={focusKeyword}
+          onFocusKeywordChange={setFocusKeyword}
+          seoTitle={seoTitle}
+          onSeoTitleChange={(value) => {
+            setSeoTitleTouched(true);
+            setSeoTitle(value);
+          }}
+          seoDescription={seoDescription}
+          onSeoDescriptionChange={(value) => {
+            setSeoDescriptionTouched(true);
+            setSeoDescription(value);
+          }}
+          tags={tags}
+          onTagsChange={setTags}
+        />
 
         {/* --------------------------- Attributes ---------------------------- */}
         <section className="card p-6">
@@ -805,6 +948,14 @@ export function ProductForm({
             </label>
           </div>
         </section>
+
+        <SeoScoreCard
+          focusKeyword={focusKeyword}
+          seoTitle={seoTitle}
+          seoDescription={seoDescription}
+          slug={slug}
+          descriptionHtml={description}
+        />
 
         <section className="card p-6">
           <h2 className="text-base font-bold text-ink">Review status</h2>

@@ -140,6 +140,10 @@ Run `supabase/schema.sql` in the Supabase SQL editor. It is idempotent (safe to 
 Existing projects created before the address book was added should also run
 `supabase/addresses.sql` (safe to re-run; fresh installs already include it in `schema.sql`).
 
+Existing projects created before product SEO fields were added should run
+`supabase/product-seo.sql` once. It adds `focus_keyword`, `seo_title`,
+`seo_description` and `tags` to `products` and keeps them publicly readable.
+
 **Indexes:** unique on `sellers.store_slug`, `categories.slug`, `products.slug`;
 B-tree on `products.seller_id`, `products.category_id`, `orders.buyer_id`,
 `orders.seller_id`, `order_items.order_id/product_id`, `reviews.product_id`;

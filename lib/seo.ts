@@ -27,6 +27,15 @@ export function truncate(input: string | null | undefined, max = 158): string {
   return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }
 
+/** Plain text for metadata/JSON-LD from an HTML description. */
+function stripHtml(html: string | null | undefined): string {
+  return (html ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface SeoInput {
   /** Page title. The root layout appends " | Tijaaret" via the title template. */
   title: string;
@@ -205,7 +214,15 @@ export function productJsonLd({
     '@type': 'Product',
     '@id': `${url}#product`,
     name: product.name,
-    description: truncate(product.description ?? product.short_description ?? product.name, 300),
+    description: truncate(
+      product.seo_description ??
+        product.short_description ??
+        stripHtml(product.description) ??
+        product.name,
+      300,
+    ),
+    keywords:
+      [product.focus_keyword, ...(product.tags ?? [])].filter(Boolean).join(', ') || undefined,
     sku: product.id,
     url,
     image: images.length > 0 ? images : undefined,

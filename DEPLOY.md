@@ -65,6 +65,8 @@ and `.vercel/`. **Never commit real keys.**
    any schema change.
    - Upgrading an existing database? Also run `supabase/addresses.sql` once to add the buyer
      address book (fresh installs already include it in `schema.sql`).
+   - Upgrading an existing database? Also run `supabase/product-seo.sql` once to add the
+     seller-controlled SEO columns to `products`.
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`
    (public read, owner-scoped writes). Confirm all three exist.
 5. **Authentication → Providers**

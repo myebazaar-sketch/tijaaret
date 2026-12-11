@@ -48,12 +48,13 @@ export default async function EditProductPage({ params }: PageProps) {
         </nav>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-ink">Edit product</h1>
         <p className="mt-1 text-sm text-ink-mute">
-          The product URL stays <code className="text-xs">/product/{product.slug}</code>.
+          Update details, description formatting and the SEO fields below.
         </p>
       </div>
 
       <ProductForm
         userId={user.id}
+        storeName={seller.store_name}
         product={product}
         defaults={{
           sellingType: seller.default_selling_type ?? 'all_india',

@@ -112,6 +112,14 @@ export interface Product {
   is_veg: VegStatus;
   is_alcohol_free: boolean;
   certification_note: string | null;
+  /** One main search phrase the seller targets, e.g. "oud attar 12ml". */
+  focus_keyword: string | null;
+  /** Google title override (max 60 chars). */
+  seo_title: string | null;
+  /** Google snippet override (max 160 chars). */
+  seo_description: string | null;
+  /** Related search phrases, e.g. ["attar for men", "long lasting attar"]. */
+  tags: string[] | null;
   /** Where this listing can be bought (all_india by default). */
   selling_type: SellingType;
   local_city: string | null;
@@ -291,11 +299,14 @@ export interface ProductInput {
   /** Present when editing an existing product. */
   id?: string;
   name: string;
+  /** Editable URL slug. Empty = derive from the name. */
+  slug: string;
   categoryId: string;
   price: number;
   mrp: number | null;
   stock: number;
   shortDescription: string;
+  /** Sanitised HTML from the rich-text editor. */
   description: string;
   images: string[];
   attributes: Record<string, string>;
@@ -304,6 +315,12 @@ export interface ProductInput {
   isAlcoholFree: boolean;
   certificationNote: string;
   isActive: boolean;
+  // ------------------------------- SEO -----------------------------------
+  focusKeyword: string;
+  seoTitle: string;
+  seoDescription: string;
+  tags: string[];
+  // ---------------------------- Local selling ----------------------------
   /** Local selling control — see `SellingType`. */
   sellingType: SellingType;
   localCity: string;

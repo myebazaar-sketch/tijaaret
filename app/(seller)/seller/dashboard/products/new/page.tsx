@@ -45,6 +45,7 @@ export default async function NewProductPage() {
       ) : (
         <ProductForm
           userId={user.id}
+          storeName={seller.store_name}
           defaults={{
             sellingType: seller.default_selling_type ?? 'all_india',
             city: seller.default_city ?? seller.city ?? '',

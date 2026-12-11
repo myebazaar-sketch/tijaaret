@@ -68,4 +68,49 @@
   .card {
     @apply rounded-xl border border-stone-200 bg-white;
   }
+
+  /* Sanitised seller HTML — used by the TipTap editor and the public page. */
+  .rich-text {
+    @apply text-sm leading-relaxed text-ink-soft;
+  }
+
+  .rich-text > * + * {
+    @apply mt-3;
+  }
+
+  .rich-text p {
+    @apply text-sm leading-relaxed;
+  }
+
+  .rich-text h2 {
+    @apply mt-5 text-lg font-bold leading-snug text-ink;
+  }
+
+  .rich-text h3 {
+    @apply mt-4 text-base font-semibold leading-snug text-ink;
+  }
+
+  .rich-text ul {
+    @apply list-disc space-y-1 pl-5;
+  }
+
+  .rich-text ol {
+    @apply list-decimal space-y-1 pl-5;
+  }
+
+  .rich-text a {
+    @apply font-medium text-brand-700 underline underline-offset-2;
+  }
+
+  .rich-text strong {
+    @apply font-semibold text-ink;
+  }
+
+  .rich-editor-content {
+    @apply min-h-[220px] px-3 py-3;
+  }
+
+  .rich-editor-content:focus {
+    @apply outline-none;
+  }
 }
