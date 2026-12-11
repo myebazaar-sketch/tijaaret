@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { assertSupabaseConfigured, env, isSupabaseConfigured } from './env';
+import { SESSION_COOKIE_OPTIONS } from './auth/session-config';
 
 /** Shorthand for the client type used across query modules. */
 export type DbClient = SupabaseClient;
@@ -22,6 +23,9 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient> {
   const cookieStore = await cookies();
 
   return createServerClient(env.supabaseUrl, env.supabaseAnonKey, {
+    // 24-hour login session (lib/auth/session-config.ts) — must match the
+    // browser client and middleware cookie options exactly.
+    cookieOptions: SESSION_COOKIE_OPTIONS,
     cookies: {
       getAll() {
         return cookieStore.getAll();

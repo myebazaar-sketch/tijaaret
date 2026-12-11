@@ -66,10 +66,34 @@ and `.vercel/`. **Never commit real keys.**
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`
    (public read, owner-scoped writes). Confirm all three exist.
 5. **Authentication → Providers**
-   - **Email**: enabled by default. Under **Email Templates → Magic Link**, include
-     `{{ .Token }}` in the body if you want the 6-digit code instead of a click-through link.
+   - **Email**: enabled by default. The app verifies a **6-digit code** (`verifyOtp`), so the
+     email must *contain* that code. Go to **Authentication → Email Templates → Magic Link**
+     and replace the body with:
+
+     ```html
+     <h2>Your Tijaaret code</h2>
+     <p>Enter this code on the login page:</p>
+     <p style="font-size:28px;letter-spacing:6px;font-weight:bold">{{ .Token }}</p>
+     <p>The code expires in 10 minutes. If you did not ask for it, ignore this email.</p>
+     ```
+
+     Delete the `{{ .ConfirmationURL }}` link if you want code-only logins (recommended — a
+     click-through link signs in whatever browser opens it). Keep the link only if you want
+     buyers to have the choice; the `{{ .Token }}` must stay either way.
+
+     Also check **Authentication → Providers → Email**: `Confirm email` may stay on — the same
+     6-digit code confirms a new account, so sign-up and sign-in are one step.
+
+     > Until this template is updated, users receive the default *link*, even though the app
+     > is asking them for a code.
    - **Phone**: add Twilio (or MessageBird / Vonage) credentials. Phone OTP will not send
      without an SMS provider.
+6. **Authentication → Sessions** — the app keeps a login for **24 hours**
+   (`NEXT_PUBLIC_SESSION_MAX_AGE_SECONDS`, default `86400`; the access token itself lasts one
+   hour and is refreshed silently by `middleware.ts`). The dashboard only needs a change if you
+   want a hard cap: **Time-box user sessions = 86400** signs everyone out exactly 24 h after
+   login, and **Inactivity timeout = 86400** signs out after a day of no activity. Leave both
+   off to let an active user stay signed in indefinitely.
 6. **Authentication → URL Configuration**
    - Site URL: `http://localhost:3000` for now (change to your Vercel domain in step 3)
    - Redirect URLs: add `http://localhost:3000/auth/callback` and

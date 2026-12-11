@@ -181,13 +181,18 @@ writes restricted to `<bucket>/<auth.uid()>/…`).
 - **No passwords.** The same form creates the account (`shouldCreateUser: true`).
 - Session cookies are written by `lib/supabaseServer.ts`, refreshed on every request by
   `middleware.ts` (`getUser()`, not `getSession()`).
+- Session lifetime: **24 hours** (`lib/auth/session-config.ts`, overridable with
+  `NEXT_PUBLIC_SESSION_MAX_AGE_SECONDS`). The access token inside it lasts 1 hour and is
+  refreshed silently, so this reads as "24 hours after the last activity". Turn on Supabase
+  *Time-box user sessions* = 86400 for an absolute 24-hour cap.
 - `lib/auth/session.ts` exposes `getCurrentUser`, `getCurrentProfile`, `getCurrentSeller`,
   `requireUser`, `requireSeller`, `requireAdmin` — all request-cached via `react/cache`.
 - Sign-in links: `/auth/callback` (PKCE / OAuth) and `/auth/confirm` (`token_hash`).
 - `next` parameters are validated to be same-origin relative paths (no open redirect).
 
-**Supabase dashboard requirement:** email template → include `{{ .Token }}` if you want the
-6-digit code; configure an SMS provider before phone OTP will work.
+**Supabase dashboard requirement:** Email Templates → **Magic Link** must show `{{ .Token }}`
+(the 6-digit code). With the default template the user gets a click-through link instead, which
+the form cannot accept. Configure an SMS provider before phone OTP will work.
 
 ---
 

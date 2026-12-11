@@ -42,6 +42,7 @@ export function OrderFulfilmentActions({
   // Optional courier details, offered at the shipping step.
   const [courier, setCourier] = useState('');
   const [awb, setAwb] = useState('');
+  const [trackingUrl, setTrackingUrl] = useState('');
 
   const next = SELLER_NEXT_STATUS[status];
   const nextLabel = sellerNextActionLabel(status, deliveryMethod);
@@ -52,12 +53,14 @@ export function OrderFulfilmentActions({
     setError(null);
     startTransition(async () => {
       const wantsTracking =
-        to === 'shipped' && Boolean(courier.trim() || awb.trim());
+        to === 'shipped' && Boolean(courier.trim() || awb.trim() || trackingUrl.trim());
 
       const result = await updateSellerOrderStatus(
         orderId,
         to,
-        wantsTracking ? { courier: courier.trim(), number: awb.trim() } : undefined,
+        wantsTracking
+          ? { courier: courier.trim(), number: awb.trim(), url: trackingUrl.trim() }
+          : undefined,
       );
 
       if (!result.ok) {
@@ -125,6 +128,20 @@ export function OrderFulfilmentActions({
                 className={inputClasses}
                 placeholder="AWB / tracking no."
                 maxLength={64}
+                disabled={pending}
+              />
+            </label>
+            <label
+              className={`block ${variant === 'panel' ? 'sm:col-span-2' : ''}`}
+            >
+              <span className="sr-only">Tracking link</span>
+              <input
+                value={trackingUrl}
+                onChange={(event) => setTrackingUrl(event.target.value)}
+                className={inputClasses}
+                placeholder="Tracking link (optional) — https://…"
+                maxLength={300}
+                inputMode="url"
                 disabled={pending}
               />
             </label>

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { env, isSupabaseConfigured } from '@/lib/env';
+import { SESSION_COOKIE_OPTIONS } from '@/lib/auth/session-config';
 
 /** Shape of each cookie handed to the `setAll` adapter. */
 type CookieToSet = { name: string; value: string; options: CookieOptions };
@@ -58,6 +59,8 @@ export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(env.supabaseUrl, env.supabaseAnonKey, {
+    // Keep the refreshed cookie's lifetime in step with the other clients.
+    cookieOptions: SESSION_COOKIE_OPTIONS,
     cookies: {
       getAll() {
         return request.cookies.getAll();

@@ -215,11 +215,25 @@ export default async function SellerOrderDetailPage({ params }: PageProps) {
                 <dd className="font-mono text-ink">#{order.id.slice(0, 8)}</dd>
               </div>
             )}
-            {order.tracking_number && (
+            {(order.tracking_number || order.tracking_url) && (
               <div className="flex justify-between gap-3">
                 <dt className="text-ink-mute">Tracking</dt>
                 <dd className="min-w-0 truncate text-right text-ink">
-                  {[order.tracking_courier, order.tracking_number].filter(Boolean).join(' · ')}
+                  {[order.tracking_courier, order.tracking_number].filter(Boolean).join(' · ') ||
+                    'Link saved'}
+                  {order.tracking_url && (
+                    <>
+                      {' · '}
+                      <a
+                        href={order.tracking_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-brand-700 hover:underline"
+                      >
+                        Track ↗
+                      </a>
+                    </>
+                  )}
                 </dd>
               </div>
             )}
@@ -251,13 +265,15 @@ export default async function SellerOrderDetailPage({ params }: PageProps) {
       </div>
 
       {/* ------------------------- Courier tracking ------------------------- */}
-      {method === 'standard' && (
+      {status !== 'cancelled' && status !== 'refunded' && (
         <section className="card p-4">
           <h2 className="text-sm font-bold text-ink">Courier tracking</h2>
           <p className="mt-1 text-xs text-ink-mute">
-            {order.tracking_number
-              ? 'The buyer sees these details on their order page.'
-              : 'No tracking number recorded yet. Add it so the buyer can follow the parcel.'}
+            {order.tracking_number || order.tracking_url
+              ? 'The buyer sees these details on their order page. Edit them any time.'
+              : method === 'standard'
+                ? 'No tracking number recorded yet. Add it so the buyer can follow the parcel.'
+                : 'If you hand this parcel to a courier, record the AWB and link here so the buyer can follow it. Optional for pickup and your own deliveries.'}
           </p>
 
           <OrderTrackingForm

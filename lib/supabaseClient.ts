@@ -13,10 +13,14 @@
 
 import { createBrowserClient } from '@supabase/ssr';
 import { assertSupabaseConfigured, env } from './env';
+import { SESSION_COOKIE_OPTIONS } from './auth/session-config';
 
 export function createSupabaseBrowserClient() {
   assertSupabaseConfigured();
-  return createBrowserClient(env.supabaseUrl, env.supabaseAnonKey);
+  // Same 24-hour session as the server client (lib/auth/session-config.ts).
+  return createBrowserClient(env.supabaseUrl, env.supabaseAnonKey, {
+    cookieOptions: SESSION_COOKIE_OPTIONS,
+  });
 }
 
 /** Convenience singleton for components that just need to fire one query. */
