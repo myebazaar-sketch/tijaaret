@@ -339,7 +339,18 @@ export async function getProductRating(productId: string): Promise<ProductRating
   const db = getPublicClientOrNull();
   if (!db) return { average: 0, count: 0 };
 
-  const { data, error } = await db.from('reviews').select('rating').eq('product_id', productId);
+  let { data, error } = await db
+    .from('reviews')
+    .select('rating')
+    .eq('product_id', productId)
+    .eq('is_approved', true);
+
+  if (error?.code === '42703') {
+    // reviews.is_approved arrives with supabase/reviews-verified.sql.
+    const fallback = await db.from('reviews').select('rating').eq('product_id', productId);
+    data = fallback.data;
+    error = fallback.error;
+  }
 
   if (error || !data || data.length === 0) return { average: 0, count: 0 };
 

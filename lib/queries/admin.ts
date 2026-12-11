@@ -60,6 +60,41 @@ export async function getAdminStats(db: DbClient): Promise<AdminStats> {
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Review approvals                                                          */
+/* -------------------------------------------------------------------------- */
+
+export interface AdminReviewRow {
+  id: string;
+  product_id: string;
+  buyer_name: string | null;
+  rating: number;
+  comment: string | null;
+  is_verified: boolean;
+  source: 'tijaaret' | 'imported';
+  created_at: string;
+  product: { id: string; name: string; slug: string } | null;
+}
+
+/** Reviews that still need an admin decision. */
+export async function listPendingReviews(db: DbClient): Promise<AdminReviewRow[]> {
+  const { data, error } = await db
+    .from('reviews')
+    .select(
+      'id, product_id, buyer_name, rating, comment, is_verified, source, created_at, product:products ( id, name, slug )',
+    )
+    .eq('is_approved', false)
+    .order('created_at', { ascending: true })
+    .limit(100);
+
+  if (error) {
+    console.error('[admin.listPendingReviews]', error.message);
+    return [];
+  }
+
+  return (data ?? []) as unknown as AdminReviewRow[];
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Seller approvals                                                          */
 /* -------------------------------------------------------------------------- */
 

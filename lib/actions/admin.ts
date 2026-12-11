@@ -126,6 +126,63 @@ export async function updateCommissionRate(
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Reviews                                                                   */
+/* -------------------------------------------------------------------------- */
+
+async function reviewProductSlug(db: DbClient, reviewId: string): Promise<string | null> {
+  const { data } = await db
+    .from('reviews')
+    .select('product:products ( slug )')
+    .eq('id', reviewId)
+    .maybeSingle();
+
+  return (data as { product?: { slug?: string } | null } | null)?.product?.slug ?? null;
+}
+
+export async function setReviewApproved(
+  reviewId: string,
+  approved: boolean,
+): Promise<ActionResult<null>> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
+  const parsed = uuid.safeParse(reviewId);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+
+  const slug = await reviewProductSlug(auth.db, parsed.data);
+
+  const { error } = await auth.db
+    .from('reviews')
+    .update({ is_approved: approved })
+    .eq('id', parsed.data);
+
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath('/admin/reviews');
+  revalidatePath('/admin');
+  if (slug) revalidatePath(`/product/${slug}`);
+  return { ok: true, data: null };
+}
+
+export async function deleteReview(reviewId: string): Promise<ActionResult<null>> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
+  const parsed = uuid.safeParse(reviewId);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+
+  const slug = await reviewProductSlug(auth.db, parsed.data);
+
+  const { error } = await auth.db.from('reviews').delete().eq('id', parsed.data);
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath('/admin/reviews');
+  revalidatePath('/admin');
+  if (slug) revalidatePath(`/product/${slug}`);
+  return { ok: true, data: null };
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Products                                                                  */
 /* -------------------------------------------------------------------------- */
 

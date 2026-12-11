@@ -296,6 +296,13 @@ create table if not exists public.reviews (
   rating     smallint not null
              constraint reviews_rating_check check (rating between 1 and 5),
   comment    text,
+  -- Verified only when a Delivered order exists for this product.
+  is_verified boolean not null default false,
+  -- New buyer reviews wait for admin approval before showing publicly.
+  is_approved boolean not null default false,
+  -- 'tijaaret' = buyer review; 'imported' = seller's other store.
+  source     text not null default 'tijaaret'
+             constraint reviews_source_check check (source in ('tijaaret', 'imported')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint reviews_one_per_buyer_per_product unique (product_id, buyer_id)
@@ -446,7 +453,18 @@ update public.products
 
 -- Reviewer display name (added later than the reviews table itself).
 alter table public.reviews
-  add column if not exists buyer_name text;
+  add column if not exists buyer_name text,
+  add column if not exists is_verified boolean not null default false,
+  add column if not exists is_approved boolean not null default false,
+  add column if not exists source text not null default 'tijaaret';
+
+do $$
+begin
+  alter table public.reviews
+    add constraint reviews_source_check
+    check (source in ('tijaaret', 'imported'));
+exception when duplicate_object then null;
+end $$;
 
 create or replace function public.set_review_buyer_name()
 returns trigger
@@ -467,6 +485,40 @@ drop trigger if exists reviews_set_buyer_name on public.reviews;
 create trigger reviews_set_buyer_name before insert or update on public.reviews
   for each row execute function public.set_review_buyer_name();
 
+-- Verified-purchase + moderation rules (also in supabase/reviews-verified.sql).
+create or replace function public.prepare_review()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.source = 'imported' then
+    new.is_verified := false;
+  else
+    new.is_verified := exists (
+      select 1
+        from public.order_items oi
+        join public.orders o on o.id = oi.order_id
+       where oi.product_id = new.product_id
+         and o.buyer_id = new.buyer_id
+         and o.status = 'delivered'
+    );
+  end if;
+
+  if tg_op = 'INSERT' and not public.is_privileged() then
+    new.source := 'tijaaret';
+    new.is_approved := false;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists reviews_prepare on public.reviews;
+create trigger reviews_prepare
+  before insert or update on public.reviews
+  for each row execute function public.prepare_review();
 -- Refresh the reserved-slug list (new dashboard routes were added).
 alter table public.sellers drop constraint if exists sellers_slug_not_reserved;
 alter table public.sellers
@@ -519,6 +571,9 @@ create index if not exists order_items_product_id_idx on public.order_items (pro
 
 create index if not exists reviews_product_id_idx on public.reviews (product_id);
 create index if not exists reviews_buyer_id_idx   on public.reviews (buyer_id);
+create index if not exists reviews_product_approved_idx
+  on public.reviews (product_id, created_at desc)
+  where is_approved = true;
 
 create index if not exists payouts_seller_id_idx on public.payouts (seller_id);
 create index if not exists payouts_status_idx    on public.payouts (status);
@@ -958,21 +1013,31 @@ create policy addresses_delete_own
   using (user_id = auth.uid() or public.is_admin());
 
 -- ------------------------------- reviews ----------------------------------
--- Publicly readable, but only for products the visitor can already see.
+-- Publicly readable: APPROVED reviews only. Buyers see their own pending
+-- review; admins see everything.
 drop policy if exists reviews_select_public on public.reviews;
-create policy reviews_select_public
+drop policy if exists reviews_select_approved_public on public.reviews;
+create policy reviews_select_approved_public
   on public.reviews for select to anon, authenticated
   using (
-    public.is_privileged()
-    or exists (select 1 from public.products p where p.id = reviews.product_id)
+    is_approved = true
+    and exists (select 1 from public.products p where p.id = reviews.product_id)
   );
 
--- Verified-purchase rule: you may only review a product you received.
+drop policy if exists reviews_select_own_or_admin on public.reviews;
+create policy reviews_select_own_or_admin
+  on public.reviews for select to authenticated
+  using (buyer_id = auth.uid() or public.is_admin());
+
+-- Verified-purchase rule: you may only review a product you received, and the
+-- review always starts unapproved.
 drop policy if exists reviews_insert_verified_buyer on public.reviews;
 create policy reviews_insert_verified_buyer
   on public.reviews for insert to authenticated
   with check (
     buyer_id = auth.uid()
+    and is_approved = false
+    and source = 'tijaaret'
     and exists (
       select 1
       from public.order_items oi
@@ -983,11 +1048,13 @@ create policy reviews_insert_verified_buyer
     )
   );
 
+-- Only admins can approve/reject. Buyers cannot rewrite a submitted review.
 drop policy if exists reviews_update_own_or_admin on public.reviews;
-create policy reviews_update_own_or_admin
+drop policy if exists reviews_update_admin on public.reviews;
+create policy reviews_update_admin
   on public.reviews for update to authenticated
-  using (buyer_id = auth.uid() or public.is_admin())
-  with check (buyer_id = auth.uid() or public.is_admin());
+  using (public.is_admin())
+  with check (public.is_admin());
 
 drop policy if exists reviews_delete_own_or_admin on public.reviews;
 create policy reviews_delete_own_or_admin

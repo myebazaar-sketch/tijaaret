@@ -7,7 +7,7 @@ import { getBuyerOrder, getReviewedProductIds } from '@/lib/queries/orders';
 import { formatPrice, primaryImage } from '@/lib/utils';
 import { noIndexMetadata } from '@/lib/seo';
 import { statusLabelFor } from '@/lib/order-flow';
-import { ReviewForm } from '@/components/reviews/ReviewForm';
+import { ReviewToggle } from '@/components/reviews/ReviewToggle';
 import { DeliveryNotice } from '@/components/checkout/DeliveryNotice';
 
 export const metadata: Metadata = noIndexMetadata(
@@ -110,8 +110,11 @@ export default async function BuyerOrderDetailPage({ params }: PageProps) {
                     </p>
                   ) : (
                     <>
-                      <p className="mb-2 text-xs font-semibold text-ink">Write a review</p>
-                      <ReviewForm productId={productId} productName={item.product?.name ?? ''} />
+                      <p className="mb-2 text-xs font-semibold text-ink">Your purchase is delivered</p>
+                      <ReviewToggle
+                        productId={productId}
+                        productName={item.product?.name ?? ''}
+                      />
                     </>
                   )}
                 </div>

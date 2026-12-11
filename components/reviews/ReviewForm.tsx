@@ -51,13 +51,14 @@ export function ReviewForm({
   if (done) {
     return (
       <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs font-medium text-brand-800">
-        Thanks — your review for {productName} is live.
+        Thanks! Your review will show after approval.
       </p>
     );
   }
 
   return (
     <form onSubmit={submit} className="space-y-3">
+      {productName && <p className="text-xs font-medium text-ink-mute">{productName}</p>}
       <div>
         <span className="label">Your rating</span>
         <div className="flex items-center gap-1" role="radiogroup" aria-label="Star rating">

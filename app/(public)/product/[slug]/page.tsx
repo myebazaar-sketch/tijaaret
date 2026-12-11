@@ -21,6 +21,7 @@ import { ProductBadges } from '@/components/product/ProductBadges';
 import { ProductPurchaseActions } from '@/components/product/ProductPurchaseActions';
 import { StarRating } from '@/components/common/StarRating';
 import { ReviewsSection } from '@/components/reviews/ReviewsSection';
+import { ProductReviewPrompt } from '@/components/reviews/ProductReviewPrompt';
 import { BreadcrumbJsonLd, ProductJsonLd } from '@/components/JsonLd';
 
 export const revalidate = 900;
@@ -292,6 +293,8 @@ export default async function ProductPage({ params }: PageProps) {
             )}
           </div>
         </div>
+
+        <ProductReviewPrompt productId={product.id} productName={product.name} />
 
         <ReviewsSection reviews={reviews} average={rating.average} count={rating.count} />
 

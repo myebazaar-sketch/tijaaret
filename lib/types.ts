@@ -237,8 +237,16 @@ export interface Review {
   id: string;
   product_id: string;
   buyer_id: string;
+  /** First name copied from the profile by a database trigger. */
+  buyer_name?: string | null;
   rating: number;
   comment: string | null;
+  /** True only for a Delivered purchase. Imported reviews are never verified. */
+  is_verified: boolean;
+  /** False until an admin approves the review. */
+  is_approved: boolean;
+  /** 'tijaaret' = on-platform buyer review; 'imported' = seller's other store. */
+  source: 'tijaaret' | 'imported';
   created_at: string;
   updated_at: string;
 }

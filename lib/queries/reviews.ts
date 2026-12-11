@@ -13,7 +13,21 @@ export interface ProductReview {
   rating: number;
   comment: string | null;
   buyer_name: string | null;
+  is_verified: boolean;
+  is_approved: boolean;
+  source: 'tijaaret' | 'imported';
   created_at: string;
+}
+
+/** True before supabase/reviews-verified.sql has been applied. */
+function missingModerationColumn(error: { code?: string; message?: string } | null): boolean {
+  return Boolean(
+    error &&
+      (error.code === '42703' ||
+        /column reviews\.(is_verified|is_approved|source) does not exist/i.test(
+          error.message ?? '',
+        )),
+  );
 }
 
 /** Reviews shown on the public product page (newest first). */
@@ -26,14 +40,35 @@ export async function listProductReviews(
 
   const { data, error } = await db
     .from('reviews')
-    .select('id, rating, comment, buyer_name, created_at')
+    .select('id, rating, comment, buyer_name, is_verified, is_approved, source, created_at')
     .eq('product_id', productId)
+    .eq('is_approved', true)
     .order('created_at', { ascending: false })
     .limit(limit);
 
   if (error) {
-    console.error('[reviews.listProductReviews]', error.message);
-    return [];
+    if (!missingModerationColumn(error)) {
+      console.error('[reviews.listProductReviews]', error.message);
+      return [];
+    }
+
+    // Legacy rows predate moderation and were verified purchases.
+    const fallback = await db
+      .from('reviews')
+      .select('id, rating, comment, buyer_name, created_at')
+      .eq('product_id', productId)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    return ((fallback.data ?? []) as Omit<
+      ProductReview,
+      'is_verified' | 'is_approved' | 'source'
+    >[]).map((row) => ({
+      ...row,
+      is_verified: true,
+      is_approved: true,
+      source: 'tijaaret' as const,
+    }));
   }
 
   return (data ?? []) as ProductReview[];
@@ -62,10 +97,17 @@ export async function getSellerRatingSummary(sellerId: string): Promise<RatingSu
   const productIds = ((products ?? []) as { id: string }[]).map((row) => row.id);
   if (productIds.length === 0) return { average: 0, count: 0 };
 
-  const { data: reviews, error } = await db
+  let { data: reviews, error } = await db
     .from('reviews')
     .select('rating')
-    .in('product_id', productIds);
+    .in('product_id', productIds)
+    .eq('is_approved', true);
+
+  if (error && missingModerationColumn(error)) {
+    const fallback = await db.from('reviews').select('rating').in('product_id', productIds);
+    reviews = fallback.data;
+    error = fallback.error;
+  }
 
   if (error || !reviews || reviews.length === 0) return { average: 0, count: 0 };
 

@@ -33,15 +33,26 @@ export function ReviewsSection({
                   </span>
                   <div>
                     <p className="text-sm font-semibold text-ink">
-                      {review.buyer_name ?? 'Verified buyer'}
+                      {review.buyer_name ?? 'Buyer'}
                     </p>
-                    <p className="text-xs text-ink-mute">
-                      {new Date(review.created_at).toLocaleDateString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      {review.source === 'imported' ? (
+                        <span className="badge bg-stone-100 text-stone-600">
+                          From Seller&apos;s Other Store
+                        </span>
+                      ) : review.is_verified ? (
+                        <span className="badge bg-brand-50 text-brand-800">
+                          <span aria-hidden>✓</span> Verified Purchase
+                        </span>
+                      ) : null}
+                      <span className="text-xs text-ink-mute">
+                        {new Date(review.created_at).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <StarRating value={review.rating} />
