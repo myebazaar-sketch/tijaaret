@@ -171,6 +171,49 @@ export interface ShippingAddress {
   country?: string;
 }
 
+/** A saved delivery address in the buyer's address book. */
+export interface Address {
+  id: string;
+  user_id: string;
+  /** Home / Work / Other — free text, optional. */
+  label: string | null;
+  full_name: string;
+  phone: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+  country: string;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Payload for creating or editing an address book entry. */
+export interface AddressInput {
+  /** Present when editing an existing address. */
+  id?: string;
+  label: string;
+  fullName: string;
+  phone: string;
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  pincode: string;
+  isDefault: boolean;
+}
+
+/** Payload for the buyer profile screen. */
+export interface ProfileInput {
+  name: string;
+  /** 10-digit Indian mobile number, or an empty string. */
+  phone: string;
+  /** Public URL in the `avatars` bucket, or an empty string. */
+  avatar: string;
+}
+
 export interface OrderItem {
   id: string;
   order_id: string;

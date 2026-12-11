@@ -35,7 +35,7 @@ export default async function BuyerOrderDetailPage({ params }: PageProps) {
   const delivered = order.status === 'delivered';
 
   return (
-    <div className="container-page max-w-3xl py-12">
+    <div className="max-w-3xl">
       <nav aria-label="Breadcrumb" className="text-xs text-ink-mute">
         <ol className="flex items-center gap-2">
           <li>

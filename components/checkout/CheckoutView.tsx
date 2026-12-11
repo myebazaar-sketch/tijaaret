@@ -14,11 +14,14 @@ import { useCart } from '@/context/CartContext';
 import { DeliveryOptions } from '@/components/cart/DeliveryOptions';
 import { placeOrder } from '@/lib/actions/orders';
 import { formatPrice } from '@/lib/utils';
+import type { Address } from '@/lib/types';
 
 interface CheckoutViewProps {
   signedIn: boolean;
   defaultName: string;
   defaultPhone: string;
+  /** The buyer's address book — offered as one-click fills. */
+  savedAddresses: Address[];
 }
 
 interface AddressForm {
@@ -31,7 +34,12 @@ interface AddressForm {
   pincode: string;
 }
 
-export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutViewProps) {
+export function CheckoutView({
+  signedIn,
+  defaultName,
+  defaultPhone,
+  savedAddresses,
+}: CheckoutViewProps) {
   const router = useRouter();
   const {
     items,
@@ -44,15 +52,19 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
     syncing,
   } = useCart();
 
+  const defaultSaved = savedAddresses.find((row) => row.is_default) ?? savedAddresses[0] ?? null;
+
   const [form, setForm] = useState<AddressForm>({
-    full_name: defaultName,
-    phone: defaultPhone,
-    line1: '',
-    line2: '',
-    city: '',
-    state: '',
-    pincode: '',
+    full_name: defaultSaved?.full_name ?? defaultName,
+    phone: defaultSaved?.phone ?? defaultPhone,
+    line1: defaultSaved?.line1 ?? '',
+    line2: defaultSaved?.line2 ?? '',
+    city: defaultSaved?.city ?? '',
+    state: defaultSaved?.state ?? '',
+    pincode: defaultSaved?.pincode ?? '',
   });
+  const [selectedAddressId, setSelectedAddressId] = useState(defaultSaved?.id ?? '');
+  const [saveAddress, setSaveAddress] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -68,7 +80,21 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
 
   const onChange = (event: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = event.target;
+    setSelectedAddressId('');
     setForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const applySavedAddress = (address: Address) => {
+    setSelectedAddressId(address.id);
+    setForm({
+      full_name: address.full_name,
+      phone: address.phone,
+      line1: address.line1,
+      line2: address.line2 ?? '',
+      city: address.city,
+      state: address.state,
+      pincode: address.pincode,
+    });
   };
 
   /** One delivery choice per seller — the server re-checks it and prices it. */
@@ -90,6 +116,7 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
         address: form,
         paymentMethod: 'cod',
         delivery,
+        saveAddress,
       });
 
       if (!result.ok) {
@@ -221,7 +248,64 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
           </Link>
         </section>
       ) : (
-        <form onSubmit={onSubmit} className="mt-6">
+        <>
+          {savedAddresses.length > 0 && (
+            <section className="card mt-6 p-5">
+              <h2 className="text-base font-bold text-ink">Saved addresses</h2>
+              <p className="mt-1 text-xs text-ink-mute">
+                Pick a saved address to fill the form below, or edit the details.
+              </p>
+
+              <div className="mt-3 grid gap-2">
+                {savedAddresses.map((address) => {
+                  const selected = selectedAddressId === address.id;
+                  return (
+                    <label
+                      key={address.id}
+                      className={`flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors ${
+                        selected
+                          ? 'border-brand-500 bg-brand-50/50'
+                          : 'border-stone-200 hover:bg-stone-50'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="saved_address"
+                        checked={selected}
+                        onChange={() => applySavedAddress(address)}
+                        className="mt-1"
+                      />
+                      <span className="min-w-0 text-sm">
+                        <span className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+                          {address.label || 'Address'}
+                          {address.is_default && (
+                            <span className="badge bg-brand-50 text-brand-800">Default</span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-ink-mute">
+                          {address.full_name} · {address.phone}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-ink-mute">
+                          {[address.line1, address.line2, address.city, address.state, address.pincode]
+                            .filter(Boolean)
+                            .join(', ')}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <Link
+                href="/account/addresses"
+                className="mt-3 inline-block text-xs font-semibold text-brand-700 hover:underline"
+              >
+                Manage saved addresses
+              </Link>
+            </section>
+          )}
+
+          <form onSubmit={onSubmit} className="mt-6">
           <section className="card p-5">
             <h2 className="text-base font-bold text-ink">Delivery address</h2>
 
@@ -348,6 +432,16 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
                 />
               </div>
             </div>
+
+            <label className="mt-4 flex items-start gap-2 text-sm text-ink-soft">
+              <input
+                type="checkbox"
+                checked={saveAddress}
+                onChange={(event) => setSaveAddress(event.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+              />
+              Save this address to my account for faster checkout next time
+            </label>
           </section>
 
           <section className="card mt-4 p-5">
@@ -397,6 +491,7 @@ export function CheckoutView({ signedIn, defaultName, defaultPhone }: CheckoutVi
             </Link>
           </div>
         </form>
+        </>
       )}
     </div>
   );

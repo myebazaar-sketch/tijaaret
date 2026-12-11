@@ -42,7 +42,12 @@ tijaaret/
 │   ├── (auth)/
 │   │   └── login/page.tsx               # "/login"
 │   ├── (buyer)/
-│   │   └── account/page.tsx             # "/account"
+│   │   ├── layout.tsx                   # account chrome + sidebar (auth-guarded)
+│   │   ├── account/page.tsx             # "/account"           — buyer dashboard
+│   │   ├── account/profile/page.tsx     # "/account/profile"
+│   │   ├── account/addresses/page.tsx   # "/account/addresses"
+│   │   ├── orders/page.tsx              # "/orders"            — order history
+│   │   └── orders/[id]/page.tsx         # "/orders/[id]"       — order detail
 │   ├── (seller)/seller/
 │   │   ├── layout.tsx                   # guards + seller chrome
 │   │   └── dashboard/page.tsx           # "/seller/dashboard"
@@ -109,7 +114,11 @@ It is dead code kept only for reference — delete it once you no longer need it
 | `/product/[slug]`          | SSG + ISR (15 min)              | ✅        | Product detail (Product JSON-LD)           |
 | `/search?q=`               | Dynamic                         | ❌ noindex | Search results (thin/duplicate risk)       |
 | `/login`                   | Dynamic                         | ❌        | Email / phone OTP                          |
-| `/account`                 | Dynamic                         | ❌        | Buyer profile                              |
+| `/account`                 | Dynamic, auth-guarded           | ❌        | Buyer dashboard (stats + recent orders)    |
+| `/account/profile`         | Dynamic, auth-guarded           | ❌        | Name, mobile number, avatar                |
+| `/account/addresses`       | Dynamic, auth-guarded           | ❌        | Address book + default address             |
+| `/orders`                  | Dynamic, auth-guarded           | ❌        | Order history with status filters          |
+| `/orders/[id]`             | Dynamic, auth-guarded           | ❌        | Order detail, tracking + reviews           |
 | `/seller/dashboard`        | Dynamic, auth-guarded           | ❌        | Seller home                                |
 | `/admin`                   | Dynamic, auth-guarded           | ❌        | Approval queue                             |
 | `/sitemap.xml`             | Static + ISR (1 h)              | ✅        | Every public product / store / category    |
@@ -126,7 +135,10 @@ those words as store slugs (`sellers_slug_not_reserved`).
 
 Run `supabase/schema.sql` in the Supabase SQL editor. It is idempotent (safe to re-run).
 
-**Tables:** `profiles`, `sellers`, `categories`, `products`, `orders`, `order_items`, `reviews`.
+**Tables:** `profiles`, `sellers`, `categories`, `products`, `orders`, `order_items`, `addresses`, `reviews`.
+
+Existing projects created before the address book was added should also run
+`supabase/addresses.sql` (safe to re-run; fresh installs already include it in `schema.sql`).
 
 **Indexes:** unique on `sellers.store_slug`, `categories.slug`, `products.slug`;
 B-tree on `products.seller_id`, `products.category_id`, `orders.buyer_id`,
@@ -143,6 +155,7 @@ partial index on the public catalogue shape; GIN trigram indexes for `/search`.
 | `products`    | approved **and** active           | approved and active          | own rows incl. drafts (no self-approve) | all |
 | `orders`      | —                                 | own orders                   | orders for own store                  | all   |
 | `order_items` | —                                 | items of own orders          | items of own store's orders            | all   |
+| `addresses`   | —                                 | own addresses                | —                                     | all   |
 | `reviews`     | read (public products only)       | read; insert after delivery  | read                                  | all   |
 
 **Beyond RLS**, guard triggers close the holes that policies cannot express:

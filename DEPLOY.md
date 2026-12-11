@@ -63,6 +63,8 @@ and `.vercel/`. **Never commit real keys.**
 3. **SQL Editor → New query** → paste the entire contents of `supabase/schema.sql` → **Run**.
    Expected: `Success. No rows returned`. The script is idempotent, so you can re-run it after
    any schema change.
+   - Upgrading an existing database? Also run `supabase/addresses.sql` once to add the buyer
+     address book (fresh installs already include it in `schema.sql`).
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`
    (public read, owner-scoped writes). Confirm all three exist.
 5. **Authentication → Providers**

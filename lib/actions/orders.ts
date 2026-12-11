@@ -15,7 +15,7 @@
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
 import { z } from 'zod';
-import { createSupabaseServerClient } from '@/lib/supabaseServer';
+import { createSupabaseServerClient, type DbClient } from '@/lib/supabaseServer';
 import { getCurrentUser } from '@/lib/auth/session';
 import { isSupabaseConfigured } from '@/lib/env';
 import { emailOrderPlaced } from '@/lib/email/order-emails';
@@ -68,6 +68,8 @@ const placeOrderSchema = z.object({
     )
     .max(20)
     .optional(),
+  /** Copy the delivery address into the buyer's address book. */
+  saveAddress: z.boolean().optional().default(false),
 });
 
 export type PlaceOrderInput = z.input<typeof placeOrderSchema>;
@@ -92,6 +94,56 @@ interface ProductRow {
   local_phone: string | null;
   local_delivery_type: LocalDeliveryType | null;
   delivery_charge: number | string | null;
+}
+
+type AddressPayload = z.infer<typeof addressSchema>;
+
+/**
+ * Copies a checkout address into the buyer's address book (best effort).
+ * Duplicate house+street+PIN pairs are skipped. Missing tables (before the
+ * addresses migration is applied) and other failures never fail the order.
+ */
+async function rememberAddress(
+  db: DbClient,
+  buyerId: string,
+  address: AddressPayload,
+): Promise<void> {
+  try {
+    const { data: existing } = await db
+      .from('addresses')
+      .select('id')
+      .eq('user_id', buyerId)
+      .eq('line1', address.line1)
+      .eq('pincode', address.pincode)
+      .maybeSingle();
+
+    if (existing) return;
+
+    const { count } = await db
+      .from('addresses')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', buyerId);
+
+    const { error } = await db.from('addresses').insert({
+      user_id: buyerId,
+      label: 'Home',
+      full_name: address.full_name,
+      phone: address.phone,
+      line1: address.line1,
+      line2: address.line2 ?? null,
+      city: address.city,
+      state: address.state,
+      pincode: address.pincode,
+      country: address.country ?? 'India',
+      is_default: (count ?? 0) === 0,
+    });
+
+    if (error && !/relation .* does not exist/i.test(error.message)) {
+      console.error('[orders.rememberAddress]', error.message);
+    }
+  } catch (error) {
+    console.error('[orders.rememberAddress]', error);
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -315,7 +367,12 @@ export async function placeOrder(
     overallTotal = Math.round((overallTotal + total) * 100) / 100;
   }
 
+  if (parsed.data.saveAddress && orderIds.length > 0) {
+    await rememberAddress(db, user.id, address);
+  }
+
   revalidatePath('/orders');
+  revalidatePath('/account/addresses');
   revalidatePath('/seller/dashboard/orders');
 
   // Confirmation to the buyer + "new order" alert to each seller. Runs after
