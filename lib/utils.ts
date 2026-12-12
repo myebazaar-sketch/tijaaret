@@ -71,6 +71,22 @@ export function primaryImage(images: string[] | null | undefined): string | null
   return images && images.length > 0 ? (images[0] ?? null) : null;
 }
 
+/**
+ * Buyer-facing label for a seller's certification note.
+ *
+ * Sellers often paste only their FSSAI licence number into the free-text note
+ * (the field's placeholder is "e.g. FSSAI Certified, ISI Marked"). A bare
+ * licence number is labelled so buyers know what the digits are; anything else
+ * ("ISI Marked", "FSSAI Certified") is shown as typed.
+ */
+export function certificationLabel(note: string | null | undefined): string | null {
+  const text = (note ?? '').trim();
+  if (!text) return null;
+
+  const compact = text.replace(/\s+/g, '');
+  return /^\d{8,}$/.test(compact) ? `FSSAI No. ${text}` : text;
+}
+
 /** Build a Supabase Storage public URL from an object path. */
 export function storagePublicUrl(bucket: string, path: string | null): string | null {
   if (!path) return null;

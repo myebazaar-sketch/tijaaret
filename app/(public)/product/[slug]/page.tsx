@@ -12,7 +12,7 @@ import {
 } from '@/lib/queries/products';
 import { getSellerBySlug } from '@/lib/queries/sellers';
 import { listProductReviews } from '@/lib/queries/reviews';
-import { discountPercent, formatPrice, preparationTimeLabel } from '@/lib/utils';
+import { discountPercent, certificationLabel, formatPrice, preparationTimeLabel } from '@/lib/utils';
 import { boldFirstKeywordInHtml, descriptionToHtml, plainTextFromHtml } from '@/lib/rich-text';
 import { youtubeThumbnailUrl } from '@/lib/youtube';
 import { ProductCard } from '@/components/product/ProductCard';
@@ -91,6 +91,8 @@ export default async function ProductPage({ params }: PageProps) {
   const off = discountPercent(Number(product.price), product.mrp ? Number(product.mrp) : null);
   const inStock = product.stock > 0;
   const preparationLabel = preparationTimeLabel(product.preparation_days);
+  // A bare licence number in the note is labelled "FSSAI No. …" for buyers.
+  const certification = certificationLabel(product.certification_note);
   const imageAlt = product.focus_keyword
     ? `${product.name} - ${product.focus_keyword}`
     : product.name;
@@ -299,9 +301,9 @@ export default async function ProductPage({ params }: PageProps) {
               </div>
             )}
 
-            {product.certification_note && (
+            {certification && (
               <p className="mt-4 text-xs text-ink-mute">
-                Certification declared by the seller: {product.certification_note}
+                Certification declared by the seller: {certification}
               </p>
             )}
           </div>

@@ -483,6 +483,7 @@ export function ProductForm({
           </h2>
           <p className="mt-1 text-xs text-ink-mute">
             Fields change with the category and appear on the product page.
+            <span className="ml-1">Fields marked * are required.</span>
           </p>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -490,6 +491,11 @@ export function ProductForm({
               <div key={field.key}>
                 <label htmlFor={`attr-${field.key}`} className="label">
                   {field.label}
+                  {field.required && (
+                    <span className="ml-0.5 text-red-600" aria-hidden>
+                      *
+                    </span>
+                  )}
                 </label>
                 {field.options ? (
                   <select
@@ -499,6 +505,8 @@ export function ProductForm({
                       setAttributes((current) => ({ ...current, [field.key]: event.target.value }))
                     }
                     className="input"
+                    required={field.required}
+                    aria-required={field.required || undefined}
                   >
                     <option value="">Select…</option>
                     {field.options.map((option) => (
@@ -516,8 +524,11 @@ export function ProductForm({
                     }
                     className="input"
                     placeholder={field.placeholder}
+                    required={field.required}
+                    aria-required={field.required || undefined}
                   />
                 )}
+                {err(field.key)}
               </div>
             ))}
           </div>

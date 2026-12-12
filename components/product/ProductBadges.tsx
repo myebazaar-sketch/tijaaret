@@ -1,4 +1,5 @@
 import { VEG_LABELS } from '@/lib/catalog';
+import { certificationLabel } from '@/lib/utils';
 import type { VegStatus } from '@/lib/types';
 
 /**
@@ -19,9 +20,9 @@ export function ProductBadges({
   certificationNote?: string | null;
 }) {
   const showVeg = isVeg !== 'na';
-  const showNote = Boolean(certificationNote && certificationNote.trim());
+  const noteLabel = certificationLabel(certificationNote);
 
-  if (!showVeg && !isHalal && !isAlcoholFree && !showNote) return null;
+  if (!showVeg && !isHalal && !isAlcoholFree && !noteLabel) return null;
 
   return (
     <ul className="flex flex-wrap items-center gap-2">
@@ -48,7 +49,7 @@ export function ProductBadges({
       {isHalal && (
         <li>
           <span
-            className="badge gap-1 border border-gold-300 bg-gold-50 font-semibold text-gold-800"
+            className="badge gap-1 border border-brand-200 bg-brand-50 font-semibold text-brand-800"
             aria-label="Halal"
           >
             {/* Crescent bubble — the mark sellers declared for this product. */}
@@ -56,7 +57,7 @@ export function ProductBadges({
               aria-hidden
               viewBox="0 0 24 24"
               fill="currentColor"
-              className="h-3.5 w-3.5 shrink-0"
+              className="h-3.5 w-3.5 shrink-0 text-brand-600"
             >
               <path d="M15.6 2.4a9.6 9.6 0 1 0 6 17.2 8 8 0 0 1-6-17.2Z" />
             </svg>
@@ -73,11 +74,9 @@ export function ProductBadges({
         </li>
       )}
 
-      {showNote && (
+      {noteLabel && (
         <li>
-          <span className="badge border border-brand-200 bg-brand-50 text-brand-800">
-            {certificationNote}
-          </span>
+          <span className="badge border border-stone-200 bg-white text-ink-soft">{noteLabel}</span>
         </li>
       )}
     </ul>

@@ -19,6 +19,7 @@ import { createSupabaseServerClient, type DbClient } from '@/lib/supabaseServer'
 import { env, isSupabaseConfigured } from '@/lib/env';
 import { getCurrentSeller, getCurrentUser } from '@/lib/auth/session';
 import { emailOrderStatus, emailOrderTracking } from '@/lib/email/order-emails';
+import { getAttributeFields } from '@/lib/catalog';
 import { needsLocalDetails } from '@/lib/local';
 import { SELLER_TRANSITIONS } from '@/lib/order-flow';
 import { plainTextFromHtml, sanitizeProductHtml } from '@/lib/rich-text';
@@ -464,6 +465,32 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
   const attributes = Object.fromEntries(
     Object.entries(data.attributes ?? {}).filter(([, value]) => value.trim() !== ''),
   );
+
+  /*
+   * Category-specific specifications. The form renders the same list, but the
+   * required ones are enforced here so a crafted request cannot skip them.
+   * The slug is read from the database, never trusted from the client.
+   */
+  const { data: categoryRow } = await db
+    .from('categories')
+    .select('slug')
+    .eq('id', data.categoryId)
+    .maybeSingle();
+
+  const specificationFields = getAttributeFields(
+    (categoryRow as { slug?: string } | null)?.slug,
+  );
+  const missingSpec = specificationFields.find(
+    (field) => field.required && !(attributes[field.key] ?? '').trim(),
+  );
+
+  if (missingSpec) {
+    return {
+      ok: false,
+      error: `Choose a ${missingSpec.label.toLowerCase()} for this category.`,
+      fieldErrors: { [missingSpec.key]: `${missingSpec.label} is required.` },
+    };
+  }
 
   // Seller HTML is untrusted: sanitise before it is stored or rendered.
   const safeDescription = sanitizeProductHtml(data.description ?? '');

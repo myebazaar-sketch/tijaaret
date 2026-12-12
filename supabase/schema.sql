@@ -1376,18 +1376,31 @@ commit;
 --    Re-runnable: existing slugs are left untouched.
 -- ---------------------------------------------------------------------------
 insert into public.categories (name, slug, description) values
-  ('Fashion',                  'fashion',                'Clothing, footwear and accessories for everyday wear'),
+  -- Marketplace taxonomy (see supabase/categories-expansion.sql for the
+  -- standalone migration on an existing project).
+  ('Fashion',                  'fashion',                'Everyday clothing for men, women and kids'),
+  ('Electronics',              'electronics',            'Laptops, audio, cameras, wearables and home appliances'),
+  ('Mobiles & Accessories',    'mobiles-accessories',    'Covers, chargers, power banks, cables and phone add-ons'),
+  ('Home & Kitchen',           'home-kitchen',           'Cookware, storage, bedding, decor and cleaning supplies'),
+  ('Beauty & Personal Care',   'beauty-personal-care',   'Skin, hair, makeup and everyday grooming'),
+  ('Grocery & Gourmet',        'grocery-staples',        'Pantry staples, spices, oils, snacks and packaged food'),
+  ('Health & Wellness',        'health-wellness',        'Supplements, protein, ayurveda and personal care devices'),
+  ('Baby & Kids',              'toys-baby',              'Diapers, baby food, feeding, strollers and school bags'),
+  ('Toys & Games',             'toys-games',             'Toys, games, puzzles and outdoor play'),
+  ('Sports & Fitness',         'sports-fitness',         'Gym, yoga, cricket, football, badminton and cycling'),
+  ('Books & Stationery',       'books-stationery',       'Books, notebooks, pens, art and office supplies'),
+  ('Footwear',                 'footwear',               'Shoes, sandals, heels, sneakers and slippers'),
+  ('Watches & Accessories',    'watches-accessories',    'Watches, sunglasses, belts, wallets, caps and jewellery'),
+  ('Bags & Luggage',           'bags-luggage',           'Backpacks, handbags, laptop bags, suitcases and purses'),
+  ('Pet Supplies',             'pets-and-accessories',   'Food, toys and care for dogs, cats, fish and birds'),
+  ('Automotive',               'automotive',             'Car and bike accessories, helmets, car care and tools'),
+  -- Tijaaret shelves that sit outside the general taxonomy.
   ('Modest Wear',              'modest-wear',            'Modest clothing for women, men and kids'),
-  ('Grocery & Staples',        'grocery-staples',        'Pantry staples, spices, grains, oils and pulses'),
   ('Halal Foods',              'halal-foods',            'Packed and frozen foods with halal certification'),
   ('Dates & Dry Fruits',       'dates-dry-fruits',       'Dates, almonds, cashews, pistachios and raisins'),
   ('Attars & Fragrance',       'attars-fragrance',       'Attar oils, perfumes and body mists'),
-  ('Beauty & Personal Care',   'beauty-personal-care',   'Skincare, haircare and everyday personal care'),
-  ('Home & Kitchen',           'home-kitchen',           'Cookware, storage, décor and household essentials'),
   ('Islamic Books & Learning', 'islamic-books-learning', 'Books, study material and learning resources'),
   ('Prayer Essentials',        'prayer-essentials',      'Prayer mats, caps, beads and related accessories'),
-  ('Electronics',              'electronics',            'Mobile accessories, audio and small appliances'),
-  ('Toys & Baby',              'toys-baby',              'Toys, games and baby care products'),
   ('Honey & Wellness',         'honey-wellness',         'Honey, herbal products and wellness supplements')
 on conflict (slug) do nothing;
 

@@ -14,6 +14,8 @@ export interface AttributeField {
   label: string;
   placeholder?: string;
   options?: string[];
+  /** Must be filled before a listing can be saved (lib/actions/seller.ts). */
+  required?: boolean;
 }
 
 const DEFAULT_FIELDS: AttributeField[] = [
@@ -22,11 +24,33 @@ const DEFAULT_FIELDS: AttributeField[] = [
 ];
 
 /**
+ * The sub-category picker. Every shelf in the buyer-facing taxonomy has one,
+ * so a listing is filed under the right type instead of a free-text guess.
+ */
+function typeField(options: string[]): AttributeField {
+  return { key: 'type', label: 'Product Type', options, required: true };
+}
+
+/**
  * Keyed by `categories.slug`. Keep the keys stable — they are stored inside
  * `products.attributes` as JSON.
  */
 export const ATTRIBUTE_FIELDS: Record<string, AttributeField[]> = {
   fashion: [
+    typeField([
+      "Men's T-Shirts",
+      "Men's Shirts",
+      "Men's Jeans",
+      "Men's Kurtas",
+      "Men's Suits",
+      "Women's Kurtis",
+      "Women's Sarees",
+      "Women's Dresses",
+      "Women's Suits",
+      "Women's Tops",
+      'Kids Fashion',
+      'Winter Wear',
+    ]),
     { key: 'size', label: 'Size', options: ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'] },
     { key: 'colour', label: 'Colour' },
     { key: 'fabric', label: 'Fabric', placeholder: 'e.g. Cotton, Rayon' },
@@ -39,6 +63,17 @@ export const ATTRIBUTE_FIELDS: Record<string, AttributeField[]> = {
     { key: 'length', label: 'Length', placeholder: 'e.g. 56 inch' },
   ],
   'grocery-staples': [
+    typeField([
+      'Rice & Atta',
+      'Dal & Pulses',
+      'Spices & Masale',
+      'Oil & Ghee',
+      'Tea & Coffee',
+      'Snacks & Biscuits',
+      'Dry Fruits',
+      'Sauces & Pickles',
+      'Honey & Jams',
+    ]),
     { key: 'net_weight', label: 'Net Weight', placeholder: 'e.g. 1 kg' },
     { key: 'pack_type', label: 'Pack Type', placeholder: 'e.g. Pouch, Jar' },
     { key: 'shelf_life', label: 'Shelf Life', placeholder: 'e.g. 9 months' },
@@ -59,11 +94,33 @@ export const ATTRIBUTE_FIELDS: Record<string, AttributeField[]> = {
     { key: 'concentration', label: 'Type', options: ['Attar oil', 'Eau de parfum', 'Body mist'] },
   ],
   'beauty-personal-care': [
+    typeField([
+      'Face Wash',
+      'Moisturizers',
+      'Shampoo',
+      'Hair Oil',
+      'Makeup',
+      'Perfumes',
+      'Deodorants',
+      'Skin Care',
+      "Men's Grooming",
+    ]),
     { key: 'volume', label: 'Volume / Weight', placeholder: 'e.g. 100 ml' },
     { key: 'skin_type', label: 'Suitable For', placeholder: 'e.g. All skin types' },
     { key: 'form', label: 'Form', options: ['Cream', 'Oil', 'Serum', 'Soap', 'Powder'] },
   ],
   'home-kitchen': [
+    typeField([
+      'Cookware',
+      'Dinner Sets',
+      'Storage & Containers',
+      'Bedsheets',
+      'Curtains',
+      'Home Decor',
+      'Lighting',
+      'Cleaning Supplies',
+      'Kitchen Tools',
+    ]),
     { key: 'size', label: 'Size / Capacity', placeholder: 'e.g. 2 L, 24 cm' },
     { key: 'material', label: 'Material', placeholder: 'e.g. Stainless steel' },
     { key: 'colour', label: 'Colour' },
@@ -79,13 +136,181 @@ export const ATTRIBUTE_FIELDS: Record<string, AttributeField[]> = {
     { key: 'colour', label: 'Colour' },
   ],
   electronics: [
+    typeField([
+      'Laptops',
+      'Tablets',
+      'Headphones',
+      'Earphones',
+      'Speakers',
+      'Smart Watch',
+      'Cameras',
+      'Monitors',
+      'Printers',
+      'Home Appliances',
+    ]),
+    { key: 'brand', label: 'Brand', placeholder: 'e.g. boAt, HP, Samsung' },
     { key: 'model', label: 'Model', placeholder: 'e.g. TWS-A2' },
     { key: 'warranty', label: 'Warranty', placeholder: 'e.g. 6 months' },
     { key: 'colour', label: 'Colour' },
   ],
+  'mobiles-accessories': [
+    typeField([
+      'Mobile Covers',
+      'Chargers',
+      'Power Banks',
+      'Screen Guards',
+      'Memory Cards',
+      'Cables',
+      'Holders',
+    ]),
+    { key: 'compatible_with', label: 'Compatible With', placeholder: 'e.g. iPhone 15, Redmi Note 13' },
+    { key: 'colour', label: 'Colour' },
+    { key: 'warranty', label: 'Warranty', placeholder: 'e.g. 6 months' },
+  ],
+  'health-wellness': [
+    typeField([
+      'Vitamins & Supplements',
+      'Protein Powder',
+      'Ayurvedic Products',
+      'Health Drinks',
+      'Medical Supplies',
+      'Personal Care Devices',
+    ]),
+    { key: 'form', label: 'Form', options: ['Capsules', 'Tablets', 'Powder', 'Liquid', 'Syrup'] },
+    { key: 'net_weight', label: 'Net Weight', placeholder: 'e.g. 500 g, 60 capsules' },
+    { key: 'shelf_life', label: 'Shelf Life', placeholder: 'e.g. 18 months' },
+  ],
   'toys-baby': [
-    { key: 'age_group', label: 'Age Group', placeholder: 'e.g. 3-5 years' },
+    typeField([
+      'Diapers',
+      'Baby Food',
+      'Baby Care',
+      'Baby Clothing',
+      'Feeding Bottles',
+      'Strollers',
+      'School Bags',
+    ]),
+    { key: 'age_group', label: 'Age Group', placeholder: 'e.g. 0-6 months, 3-5 years' },
     { key: 'material', label: 'Material', placeholder: 'e.g. BPA-free plastic' },
+  ],
+  'toys-games': [
+    typeField([
+      'Educational Toys',
+      'Remote Cars',
+      'Dolls',
+      'Board Games',
+      'Puzzles',
+      'Outdoor Toys',
+      'Soft Toys',
+    ]),
+    { key: 'age_group', label: 'Age Group', placeholder: 'e.g. 3-5 years' },
+    { key: 'material', label: 'Material', placeholder: 'e.g. Wood, Plastic' },
+  ],
+  'sports-fitness': [
+    typeField([
+      'Gym Equipment',
+      'Yoga Mats',
+      'Dumbbells',
+      'Cricket',
+      'Football',
+      'Badminton',
+      'Cycling',
+      'Water Bottles',
+    ]),
+    { key: 'material', label: 'Material', placeholder: 'e.g. Rubber, Steel' },
+    { key: 'size', label: 'Size / Weight', placeholder: 'e.g. 5 kg, Size 5' },
+    { key: 'colour', label: 'Colour' },
+  ],
+  'books-stationery': [
+    typeField([
+      'Fiction Books',
+      'Non-Fiction',
+      'School Books',
+      'Notebooks',
+      'Pens',
+      'Art Supplies',
+      'Office Supplies',
+    ]),
+    { key: 'language', label: 'Language', placeholder: 'e.g. English, Hindi' },
+    { key: 'pages', label: 'Pages', placeholder: 'e.g. 240' },
+    { key: 'binding', label: 'Binding', options: ['Paperback', 'Hardcover'] },
+  ],
+  footwear: [
+    typeField([
+      "Men's Shoes",
+      "Men's Sandals",
+      "Women's Heels",
+      "Women's Sandals",
+      'Sneakers',
+      'Sports Shoes',
+      'Kids Shoes',
+      'Slippers',
+    ]),
+    {
+      key: 'size',
+      label: 'Shoe Size',
+      placeholder: 'e.g. UK 8',
+      required: true,
+    },
+    { key: 'colour', label: 'Colour' },
+    { key: 'material', label: 'Material', placeholder: 'e.g. Leather, Mesh' },
+  ],
+  'watches-accessories': [
+    typeField([
+      "Men's Watches",
+      "Women's Watches",
+      'Sunglasses',
+      'Belts',
+      'Wallets',
+      'Caps',
+      'Jewellery',
+    ]),
+    { key: 'colour', label: 'Colour' },
+    { key: 'material', label: 'Material', placeholder: 'e.g. Stainless steel, Leather' },
+    { key: 'warranty', label: 'Warranty', placeholder: 'e.g. 12 months' },
+  ],
+  'bags-luggage': [
+    typeField([
+      'Backpacks',
+      'Handbags',
+      'Travel Bags',
+      'Laptop Bags',
+      'Suitcases',
+      'Wallets & Purses',
+    ]),
+    { key: 'material', label: 'Material', placeholder: 'e.g. Polyester, Leather' },
+    { key: 'size', label: 'Capacity / Size', placeholder: 'e.g. 30 L, 20 inch' },
+    { key: 'colour', label: 'Colour' },
+  ],
+  'pets-and-accessories': [
+    typeField([
+      'Dog Food',
+      'Cat Food',
+      'Fish Food',
+      'Bird Food',
+      'Pet Toys',
+      'Pet Accessories',
+      'Pet Care',
+    ]),
+    { key: 'net_weight', label: 'Net Weight', placeholder: 'e.g. 1 kg' },
+    { key: 'pack_type', label: 'Pack Type', placeholder: 'e.g. Pouch, Tub' },
+  ],
+  automotive: [
+    typeField([
+      'Car Accessories',
+      'Bike Accessories',
+      'Helmets',
+      'Car Care',
+      'Air Fresheners',
+      'Tools',
+    ]),
+    {
+      key: 'compatible_with',
+      label: 'Compatible With',
+      placeholder: 'e.g. Maruti Swift, Royal Enfield Classic',
+    },
+    { key: 'colour', label: 'Colour' },
+    { key: 'warranty', label: 'Warranty', placeholder: 'e.g. 6 months' },
   ],
   'honey-wellness': [
     { key: 'net_weight', label: 'Net Weight', placeholder: 'e.g. 500 g' },

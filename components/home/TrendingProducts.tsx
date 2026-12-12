@@ -59,7 +59,7 @@ function TrendingCard({ product }: { product: ProductWithRelations }) {
             <svg aria-hidden viewBox="0 0 24 24" fill="currentColor" className="h-2.5 w-2.5">
               <path d="M15.6 2.4a9.6 9.6 0 1 0 6 17.2 8 8 0 0 1-6-17.2Z" />
             </svg>
-            Halal Certified
+            Halal
           </span>
         )}
 
