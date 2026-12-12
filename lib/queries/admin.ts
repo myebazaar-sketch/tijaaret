@@ -204,6 +204,80 @@ export async function listPendingProducts(db: DbClient): Promise<PendingProductR
   return (data ?? []) as unknown as PendingProductRow[];
 }
 
+/**
+ * Everything an admin needs to inspect one listing before deciding.
+ *
+ * `select('*')` keeps this page working before optional migrations
+ * (`preparation_days`, `admin_note`) have been applied — those columns simply
+ * come back undefined instead of breaking the query.
+ */
+export interface AdminProductReview {
+  id: string;
+  seller_id: string;
+  category_id: string | null;
+  name: string;
+  slug: string;
+  short_description: string | null;
+  description: string | null;
+  price: number | string;
+  mrp: number | string | null;
+  stock: number;
+  images: string[];
+  attributes: Record<string, string>;
+  is_halal: boolean;
+  is_veg: 'veg' | 'non_veg' | 'na';
+  is_alcohol_free: boolean;
+  certification_note: string | null;
+  focus_keyword: string | null;
+  seo_title: string | null;
+  seo_description: string | null;
+  tags: string[] | null;
+  video_url: string | null;
+  selling_type: 'all_india' | 'local_only';
+  local_city: string | null;
+  local_delivery_type: string | null;
+  local_radius: string | null;
+  delivery_charge: number | string;
+  preparation_days?: number | null;
+  approval_status: ApprovalStatus;
+  rejection_note: string | null;
+  admin_note?: string | null;
+  is_approved: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  category: { id: string; name: string; slug: string } | null;
+  seller: {
+    id: string;
+    store_name: string;
+    store_slug: string;
+    logo: string | null;
+    city: string | null;
+    state: string | null;
+  } | null;
+}
+
+export async function getProductForReview(
+  db: DbClient,
+  productId: string,
+): Promise<AdminProductReview | null> {
+  const { data, error } = await db
+    .from('products')
+    .select(
+      `*, category:categories!products_category_id_fkey ( id, name, slug ),
+       seller:sellers!products_seller_id_fkey ( id, store_name, store_slug, logo, city, state )`,
+    )
+    .eq('id', productId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('[admin.getProductForReview]', error.message);
+    return null;
+  }
+
+  return (data as unknown as AdminProductReview | null) ?? null;
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Orders                                                                    */
 /* -------------------------------------------------------------------------- */

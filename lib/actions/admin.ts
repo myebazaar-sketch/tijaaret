@@ -280,9 +280,56 @@ export async function setProductApproval(
 
   revalidatePath('/admin');
   revalidatePath('/admin/products');
+  revalidatePath('/admin/products/[id]', 'page');
   revalidatePath('/seller/dashboard');
   revalidatePath('/seller/dashboard/products');
+  revalidatePath('/seller/dashboard/products/[id]/edit', 'page');
   revalidatePath('/');
+  return { ok: true, data: null };
+}
+
+const productNoteSchema = z.object({
+  productId: z.string().uuid('Invalid identifier.'),
+  note: z.string().trim().max(500, 'Keep the note under 500 characters.').optional().default(''),
+});
+
+/**
+ * Saves the admin reviewer's private note on a listing.
+ *
+ * Independent of the approval decision: a note can be left on a pending,
+ * approved or rejected listing ("add net weight", "re-shoot the main image").
+ * Only the seller and admins can read it — the anon role has no grant.
+ */
+export async function setProductAdminNote(
+  productId: string,
+  note: string,
+): Promise<ActionResult<null>> {
+  const auth = await requireAdminSession();
+  if (!auth.ok) return { ok: false, error: auth.error };
+
+  const parsed = productNoteSchema.safeParse({ productId, note });
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+
+  const { error } = await auth.db
+    .from('products')
+    .update({ admin_note: parsed.data.note || null })
+    .eq('id', parsed.data.productId);
+
+  if (error) {
+    // Pending migration: tell the admin what to run instead of a raw 42703.
+    if (error.code === '42703') {
+      return {
+        ok: false,
+        error: 'Review notes are not available yet — run supabase/product-review-notes.sql.',
+      };
+    }
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath('/admin/products');
+  revalidatePath('/admin/products/[id]', 'page');
+  revalidatePath('/seller/dashboard/products');
+  revalidatePath('/seller/dashboard/products/[id]/edit', 'page');
   return { ok: true, data: null };
 }
 

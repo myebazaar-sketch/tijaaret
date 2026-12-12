@@ -1068,15 +1068,34 @@ export function ProductForm({
         <section className="card p-6">
           <h2 className="text-base font-bold text-ink">Review status</h2>
           {isEdit && product ? (
-            <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-              Current status:{' '}
-              <span className="font-semibold capitalize">{product.approval_status}</span>
-              {product.rejection_note && (
-                <span className="mt-2 block rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
-                  {product.rejection_note}
-                </span>
+            <div className="mt-2 space-y-2 text-sm leading-relaxed text-ink-soft">
+              <p>
+                Current status:{' '}
+                <span className="font-semibold capitalize">{product.approval_status}</span>
+              </p>
+              {product.admin_note && (
+                <p className="rounded-lg bg-gold-50 px-3 py-2 text-xs text-gold-800">
+                  <span className="font-semibold">Note from the review team:</span>{' '}
+                  {product.admin_note}
+                </p>
               )}
-            </p>
+              {product.rejection_note && (
+                <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+                  {product.rejection_note}
+                </p>
+              )}
+              {product.approval_status === 'approved' && (
+                <p className="text-xs text-ink-mute">
+                  Saving changes sends this live listing back for a quick re-review — it stays
+                  hidden from buyers until it is approved again. Pausing or resuming it does not.
+                </p>
+              )}
+              {product.approval_status === 'rejected' && (
+                <p className="text-xs text-ink-mute">
+                  Saving your changes resubmits this listing for review.
+                </p>
+              )}
+            </div>
           ) : (
             <p className="mt-2 text-sm leading-relaxed text-ink-soft">
               New listings are reviewed before going live.

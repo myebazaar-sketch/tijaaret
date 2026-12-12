@@ -183,6 +183,8 @@ create table if not exists public.products (
                       constraint products_approval_status_check
                       check (approval_status in ('pending', 'approved', 'rejected')),
   rejection_note      text,
+  -- Private note from an admin reviewer to the seller (never granted to anon).
+  admin_note          text,
   is_approved         boolean not null default false,
   is_active           boolean not null default true,
   created_at          timestamptz not null default now(),
@@ -848,7 +850,7 @@ create trigger sellers_guard_approval before insert or update on public.sellers
   for each row execute function public.guard_seller_approval();
 
 -- A seller cannot approve/reject its own product, cannot move it to another
--- store, and cannot write the admin-only rejection note.
+-- store, and cannot write the admin-only notes.
 -- `is_approved` is always derived from `approval_status` here.
 create or replace function public.guard_product_approval()
 returns trigger
@@ -856,6 +858,16 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
+declare
+  -- Columns a seller may touch without asking for a new review.
+  pass_through text[] := array[
+    'is_active',        -- pause / resume the listing
+    'approval_status',  -- forced below
+    'is_approved',      -- derived
+    'rejection_note',   -- admin only
+    'admin_note',       -- admin only
+    'updated_at'
+  ];
 begin
   if public.is_privileged() then
     -- Admin / service role: they own approval_status; derive the boolean.
@@ -868,13 +880,25 @@ begin
     new.approval_status := 'pending';
     new.is_approved := false;
     new.rejection_note := null;
+    new.admin_note := null;
     new.seller_id := coalesce(public.current_seller_id(), new.seller_id);
   else
-    -- Sellers cannot touch moderation fields.
-    new.approval_status := old.approval_status;
-    new.is_approved := old.is_approved;
+    -- Sellers cannot write moderation fields.
     new.rejection_note := old.rejection_note;
+    new.admin_note := old.admin_note;
     new.seller_id := old.seller_id;
+
+    -- Anything other than a pause/resume edits the listing itself, so a live
+    -- (or rejected) listing goes back to the queue for an admin to look at it.
+    if old.approval_status in ('approved', 'rejected')
+       and (to_jsonb(new) - pass_through) is distinct from (to_jsonb(old) - pass_through) then
+      new.approval_status := 'pending';
+      new.is_approved := false;
+      new.rejection_note := null;
+    else
+      new.approval_status := old.approval_status;
+      new.is_approved := old.is_approved;
+    end if;
   end if;
 
   return new;

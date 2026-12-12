@@ -139,6 +139,37 @@ async function attachPreparationDays(
 }
 
 /**
+ * Adds the reviewer's private note (supabase/product-review-notes.sql).
+ *
+ * Fetched in its own query, like `preparation_days`, so a deploy that lands
+ * before the migration still works — a missing column simply leaves the note
+ * empty. Public product queries are anon, which has no grant on this column,
+ * so buyers never receive it.
+ */
+async function attachAdminNotes(
+  db: DbClient,
+  rows: ProductWithRelations[],
+): Promise<ProductWithRelations[]> {
+  if (rows.length === 0) return rows;
+
+  const ids = [...new Set(rows.map((row) => row.id))];
+
+  const { data, error } = await db
+    .from('products')
+    .select('id, admin_note')
+    .in('id', ids);
+
+  if (error || !data) return rows;
+
+  const notes = new Map<string, string | null>();
+  for (const row of data as { id: string; admin_note: string | null }[]) {
+    notes.set(row.id, row.admin_note);
+  }
+
+  return rows.map((row) => ({ ...row, admin_note: notes.get(row.id) ?? null }));
+}
+
+/**
  * Everything a listing card or product page needs on top of the base row:
  * approved-review averages plus the optional preparation time.
  */
@@ -502,7 +533,10 @@ export async function listSellerProducts(
   }
 
   return {
-    items: await attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]),
+    items: await attachAdminNotes(
+      db,
+      await attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]),
+    ),
     total: count ?? 0,
   };
 }
@@ -531,15 +565,15 @@ export async function getSellerProductById(
       .maybeSingle();
 
     if (fallback.error || !fallback.data) return null;
-    const [fallbackRow] = await attachPreparationDays(db, [
+    const [fallbackRow] = await attachAdminNotes(db, await attachPreparationDays(db, [
       withSeoDefaults(fallback.data as Record<string, unknown>),
-    ]);
+    ]));
     return fallbackRow ?? null;
   }
 
   const row = (data as unknown as ProductWithRelations | null) ?? null;
   if (!row) return null;
 
-  const [withPrep] = await attachPreparationDays(db, [row]);
-  return withPrep ?? null;
+  const [withExtras] = await attachAdminNotes(db, await attachPreparationDays(db, [row]));
+  return withExtras ?? null;
 }

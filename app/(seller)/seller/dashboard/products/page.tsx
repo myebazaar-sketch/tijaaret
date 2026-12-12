@@ -137,6 +137,12 @@ export default async function SellerProductsPage() {
                           {product.rejection_note}
                         </span>
                       )}
+                      {product.admin_note && (
+                        <span className="mt-1 block max-w-[200px] text-xs text-gold-800">
+                          <span className="font-semibold">Admin note:</span>{' '}
+                          {product.admin_note}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <ProductRowActions productId={product.id} isActive={product.is_active} />

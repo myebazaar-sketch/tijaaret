@@ -72,6 +72,8 @@ and `.vercel/`. **Never commit real keys.**
    - Adding YouTube product videos? Also run `supabase/product-video.sql` once.
    - Letting sellers state a preparation / dispatch time? Also run
      `supabase/product-preparation-time.sql` once.
+   - Admin review notes + automatic re-review after a seller edit? Also run
+     `supabase/product-review-notes.sql` once.
    - Adding verified reviews? Also run `supabase/reviews-verified.sql` once.
    - Adding the blog? Also run `supabase/blog.sql` once.
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`

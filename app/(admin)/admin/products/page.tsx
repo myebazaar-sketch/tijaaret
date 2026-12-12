@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { requireAdmin } from '@/lib/auth/session';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
@@ -26,7 +27,8 @@ export default async function AdminProductsPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-ink">Product approvals</h1>
         <p className="mt-1 text-sm text-ink-mute">
-          Approved listings go live immediately. Rejected listings show the reason to the seller.
+          Open a listing to inspect it in full, leave a note for the seller, then approve or
+          reject. Edited listings come back here automatically.
         </p>
       </div>
 
@@ -71,9 +73,12 @@ export default async function AdminProductsPage() {
                           )}
                         </span>
                         <span className="min-w-0">
-                          <span className="block max-w-[220px] truncate font-medium text-ink">
+                          <Link
+                            href={`/admin/products/${product.id}`}
+                            className="block max-w-[220px] truncate font-medium text-ink hover:text-brand-700 hover:underline"
+                          >
                             {product.name}
-                          </span>
+                          </Link>
                           <span className="block text-xs text-ink-mute">/{product.slug}</span>
                         </span>
                       </div>
@@ -84,6 +89,14 @@ export default async function AdminProductsPage() {
                     <td className="px-4 py-3 text-ink-mute">{product.category?.name ?? '—'}</td>
                     <td className="px-4 py-3 text-ink-soft">{formatPrice(product.price)}</td>
                     <td className="px-4 py-3">
+                      <div className="mb-1 text-right">
+                        <Link
+                          href={`/admin/products/${product.id}`}
+                          className="text-xs font-semibold text-brand-700 hover:underline"
+                        >
+                          Inspect
+                        </Link>
+                      </div>
                       <ProductModerationActions
                         productId={product.id}
                         productName={product.name}

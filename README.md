@@ -159,6 +159,12 @@ Existing projects letting sellers declare a preparation time should run
 which is shown next to the price. The queries tolerate the column being absent,
 so the site keeps working between deploy and migration.
 
+Existing projects using the product review queue should run
+`supabase/product-review-notes.sql` once. It adds `products.admin_note` (a
+private reviewer note the seller sees, never granted to anon) and makes a seller
+edit of an approved/rejected listing go back to `pending`. Pausing or resuming a
+listing, and no-op saves, do not trigger a review.
+
 Existing projects adding verified reviews should run `supabase/reviews-verified.sql`
 once. It adds `is_verified`, `is_approved` and `source` to `reviews`, enforces
 the Delivered-purchase rule in the database, and hides unapproved reviews.
@@ -189,7 +195,8 @@ partial index on the public catalogue shape; GIN trigram indexes for `/search`.
 
 - `profiles_guard_role` — only an admin may change `role` (no self-promotion).
 - `sellers_guard_approval` — sellers cannot flip `is_approved` or edit `rating`.
-- `products_guard_approval` — sellers cannot approve listings or move them between stores.
+- `products_guard_approval` — sellers cannot approve listings or move them between stores, and
+  editing an approved/rejected listing sends it back to `pending` for another look.
 - `orders_guard_fields` — buyers/sellers cannot rewrite `total`, `buyer_id`, `seller_id`, `address`.
 - `handle_new_user` — creates the `profiles` row for every new auth user.
 

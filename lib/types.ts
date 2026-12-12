@@ -150,6 +150,11 @@ export interface Product {
   show_address_publicly: boolean;
   approval_status: ApprovalStatus;
   rejection_note: string | null;
+  /**
+   * Private note from an admin reviewer ("please add net weight", …). Loaded
+   * only by the seller and admin queries; buyers never receive it.
+   */
+  admin_note: string | null;
   /** Derived from approval_status by a database trigger. */
   is_approved: boolean;
   is_active: boolean;
