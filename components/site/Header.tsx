@@ -52,6 +52,30 @@ function SearchForm({ id, className = '' }: { id: string; className?: string }) 
   );
 }
 
+function AllCategoriesLink() {
+  return (
+    <Link
+      href="/categories"
+      className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] font-semibold text-brand-700 hover:text-brand-800"
+    >
+      <svg
+        aria-hidden
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        className="h-3.5 w-3.5"
+      >
+        <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+        <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+        <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+        <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+      </svg>
+      All Categories
+    </Link>
+  );
+}
+
 export function Header() {
   return (
     <>
@@ -90,6 +114,9 @@ export function Header() {
       {/* Category rails sit outside the sticky block so the header stays slim. */}
       <nav aria-label="Categories" className="border-b border-line bg-white lg:hidden">
         <ul className="container-page no-scrollbar flex h-10 items-center gap-5 overflow-x-auto">
+          <li className="shrink-0">
+            <AllCategoriesLink />
+          </li>
           {PRIMARY_CATEGORIES.map((category) => (
             <li key={category.slug} className="shrink-0">
               <Link
@@ -106,6 +133,9 @@ export function Header() {
       <nav aria-label="Categories" className="hidden border-b border-line bg-white lg:block">
         <div className="container-page">
           <ul className="flex h-10 items-center justify-center gap-8">
+            <li>
+              <AllCategoriesLink />
+            </li>
             {PRIMARY_CATEGORIES.map((category) => (
               <li key={category.slug}>
                 <Link

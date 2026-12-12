@@ -38,6 +38,11 @@ export function Footer() {
                 </Link>
               </li>
             ))}
+            <li>
+              <Link href="/categories" className="font-semibold text-brand-700 hover:underline">
+                All Categories →
+              </Link>
+            </li>
           </ul>
         </nav>
 
