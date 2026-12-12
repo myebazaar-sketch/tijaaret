@@ -242,6 +242,23 @@ export function productJsonLd({
         url: absoluteUrl(`/seller/${seller.store_slug}`),
      
       },
+      // Optional seller-declared dispatch time (supabase/product-preparation-time.sql).
+      ...(typeof product.preparation_days === 'number'
+        ? {
+            shippingDetails: {
+              '@type': 'OfferShippingDetails',
+              deliveryTime: {
+                '@type': 'ShippingDeliveryTime',
+                handlingTime: {
+                  '@type': 'QuantitativeValue',
+                  minValue: product.preparation_days,
+                  maxValue: product.preparation_days,
+                  unitCode: 'DAY',
+                },
+              },
+            },
+          }
+        : {}),
     },
     ...(ratingCount > 0
       ? {

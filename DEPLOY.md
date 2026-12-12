@@ -70,6 +70,8 @@ and `.vercel/`. **Never commit real keys.**
    - Enabling Google sign-in? Also run `supabase/google-auth.sql` once to add
      `profiles.email` and Google metadata handling.
    - Adding YouTube product videos? Also run `supabase/product-video.sql` once.
+   - Letting sellers state a preparation / dispatch time? Also run
+     `supabase/product-preparation-time.sql` once.
    - Adding verified reviews? Also run `supabase/reviews-verified.sql` once.
    - Adding the blog? Also run `supabase/blog.sql` once.
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`

@@ -12,7 +12,7 @@ import {
 } from '@/lib/queries/products';
 import { getSellerBySlug } from '@/lib/queries/sellers';
 import { listProductReviews } from '@/lib/queries/reviews';
-import { discountPercent, formatPrice } from '@/lib/utils';
+import { discountPercent, formatPrice, preparationTimeLabel } from '@/lib/utils';
 import { boldFirstKeywordInHtml, descriptionToHtml, plainTextFromHtml } from '@/lib/rich-text';
 import { youtubeThumbnailUrl } from '@/lib/youtube';
 import { ProductCard } from '@/components/product/ProductCard';
@@ -90,6 +90,7 @@ export default async function ProductPage({ params }: PageProps) {
 
   const off = discountPercent(Number(product.price), product.mrp ? Number(product.mrp) : null);
   const inStock = product.stock > 0;
+  const preparationLabel = preparationTimeLabel(product.preparation_days);
   const imageAlt = product.focus_keyword
     ? `${product.name} - ${product.focus_keyword}`
     : product.name;
@@ -206,6 +207,18 @@ export default async function ProductPage({ params }: PageProps) {
               )}
             </div>
             <p className="mt-1 text-xs text-ink-mute">Inclusive of all taxes</p>
+
+            {preparationLabel && (
+              <p className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-800">
+                <span aria-hidden>⏱</span>
+                <span>
+                  {preparationLabel}
+                  <span className="ml-1 font-normal text-brand-700">
+                    · dispatch time set by the seller
+                  </span>
+                </span>
+              </p>
+            )}
 
             <p className="mt-3 text-sm">
               {inStock ? (

@@ -1,68 +1,45 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import Image from 'next/image';
+import logo from '@/public/logo.png';
 import { env } from '@/lib/env';
 
 /**
- * Site logo, resolved at build time from the `public/` folder.
+ * Site logo.
  *
- * Drop a file named `logo.png` into `public/` and it replaces the letter badge
- * in the header — no code change, no env var. `logo.webp` and `logo.svg` work
- * too (checked in that order after the PNG).
+ * The artwork is imported into the bundle instead of being probed on disk with
+ * `fs.existsSync()` at render time. On Vercel `public/` is served by the CDN and
+ * is **not** copied into the serverless functions, so an `fs` check succeeds
+ * while `next build` prerenders a page (the file is on disk then) but returns
+ * false for every dynamic render and every ISR re-render. The header would then
+ * silently fall back to the letter badge shortly after deploy.
  *
- * Recommended export: PNG with a transparent background, height 72-96 px,
- * width whatever the artwork needs (roughly 2:1 for a wordmark), under 200 KB.
- * The header renders it at 36 px tall, so anything smaller looks soft on
- * retina screens.
+ * A static import puts the file in the module graph, so it is traced into the
+ * function bundle and cache-busted together with the code that renders it.
  *
- * Until a file exists, the component falls back to the brand square + name, so
- * the header never shows a broken image.
+ * To change the artwork, replace `public/logo.png`: transparent PNG, roughly
+ * 2:1, 72-96 px tall, under 200 KB (the header renders it 44 px tall).
  */
-
-const LOGO_CANDIDATES = [
-  { file: 'logo.png', src: '/logo.png' },
-  { file: 'logo.webp', src: '/logo.webp' },
-  { file: 'logo.svg', src: '/logo.svg' },
-] as const;
-
-const logo = LOGO_CANDIDATES.find(({ file }) =>
-  fs.existsSync(path.join(process.cwd(), 'public', file)),
-);
 
 /**
- * True when a logo file is present. The header uses it to decide whether the
- * brand name still needs to be printed next to the image (a wordmark already
- * contains it).
+ * Always true now that the artwork is a bundled import. The header keeps it to
+ * decide whether the brand name still needs to be printed next to the image (a
+ * wordmark already contains it).
  */
-export const HAS_BRAND_LOGO = Boolean(logo);
+export const HAS_BRAND_LOGO: boolean = true;
 
 interface BrandLogoProps {
-  /** Height utility for the image, e.g. `h-9` (default) or `h-12`. */
+  /** Height utility for the image, e.g. `h-11` (header). */
   className?: string;
 }
 
 export function BrandLogo({ className = 'h-9' }: BrandLogoProps) {
-  if (logo) {
-    return (
-      <Image
-        src={logo.src}
-        alt={`${env.siteName} logo`}
-        // Intrinsic size is only a hint — CSS keeps the height fixed and the
-        // width proportional, so any aspect ratio works.
-        width={147}
-        height={48}
-        priority
-        className={`${className} w-auto object-contain`}
-      />
-    );
-  }
-
   return (
-    <span
-      aria-hidden
-      className={`grid ${className} aspect-square place-items-center rounded-lg bg-brand-600 text-lg font-bold text-white`}
-    >
-      {env.siteName.charAt(0)}
-    </span>
+    <Image
+      src={logo}
+      alt={`${env.siteName} logo`}
+      // Width and height come from the imported file; CSS keeps the height
+      // fixed and the width proportional, so any aspect ratio works.
+      priority
+      className={`${className} w-auto object-contain`}
+    />
   );
 }

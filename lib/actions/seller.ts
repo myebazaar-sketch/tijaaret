@@ -104,6 +104,22 @@ function revalidateProductSurfaces(): void {
   revalidatePath('/product/[slug]', 'page');
 }
 
+/**
+ * True when the write failed *only* because `products.preparation_days` is not
+ * in the database yet (supabase/product-preparation-time.sql not applied).
+ */
+function missingPreparationColumn(error: { code?: string; message?: string } | null): boolean {
+  return Boolean(error?.code === '42703' && /preparation_days/i.test(error.message ?? ''));
+}
+
+/** Same payload without the optional preparation-time column. */
+function withoutPreparationDays<T extends { preparation_days?: number | null }>(
+  payload: T,
+): Omit<T, 'preparation_days'> {
+  const { preparation_days: _ignored, ...rest } = payload;
+  return rest;
+}
+
 /* -------------------------------------------------------------------------- */
 /*  1. Store registration                                                     */
 /* -------------------------------------------------------------------------- */
@@ -362,6 +378,21 @@ const productSchema = z.object({
     .max(10000, 'Delivery charge looks too high.')
     .optional()
     .default(0),
+  /**
+   * Optional dispatch time in days, counted from the paid order.
+   *   0   -> same day
+   *   null / blank -> the seller did not declare one
+   * It never affects pricing — it only sets the buyer's expectation.
+   */
+  preparationDays: z.preprocess(
+    (value) => (value === '' || value === undefined || value === null ? null : Number(value)),
+    z
+      .number()
+      .int('Use whole days, e.g. 3.')
+      .min(0, 'Preparation time cannot be negative.')
+      .max(60, 'Keep preparation time at 60 days or less.')
+      .nullable(),
+  ),
   showAddressPublicly: z.boolean().optional().default(false),
   id: z.string().uuid().optional(),
 }).superRefine((data, ctx) => {
@@ -451,6 +482,8 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     is_active: data.isActive,
     // One price, whichever way the buyer receives the parcel.
     delivery_charge: data.deliveryCharge,
+    // Optional dispatch expectation shown next to the price.
+    preparation_days: data.preparationDays,
     // Global listings never carry local data — the form may have left stale
     // values behind when the seller switched the radio back.
     ...(data.sellingType === 'all_india'
@@ -507,11 +540,20 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
       nextSlug = requestedSlug;
     }
 
-    const { error } = await db
+    let { error } = await db
       .from('products')
       .update({ ...payload, slug: nextSlug })
       .eq('id', data.id)
       .eq('seller_id', seller.id);
+
+    // Pending migration: keep the listing editable without the new column.
+    if (missingPreparationColumn(error)) {
+      ({ error } = await db
+        .from('products')
+        .update({ ...withoutPreparationDays(payload), slug: nextSlug })
+        .eq('id', data.id)
+        .eq('seller_id', seller.id));
+    }
 
     if (error) {
       if (error.code === '23505') {
@@ -553,11 +595,22 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     slug = await uniqueSlug(privilegedClient(), db, 'products', 'slug', data.name);
   }
 
-  const { data: inserted, error } = await db
+  let insertResult = await db
     .from('products')
     .insert({ ...payload, slug, seller_id: seller.id })
     .select('id')
     .single();
+
+  // Pending migration: the listing is still published, just without the field.
+  if (missingPreparationColumn(insertResult.error)) {
+    insertResult = await db
+      .from('products')
+      .insert({ ...withoutPreparationDays(payload), slug, seller_id: seller.id })
+      .select('id')
+      .single();
+  }
+
+  const { data: inserted, error } = insertResult;
 
   if (error) {
     if (error.code === '23505') {

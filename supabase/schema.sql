@@ -171,6 +171,13 @@ create table if not exists public.products (
   delivery_charge     numeric(10,2) not null default 0
                       constraint products_delivery_charge_check
                       check (delivery_charge >= 0),
+  -- Optional dispatch time: days from the paid order to courier handover.
+  --   null = seller did not declare one, 0 = same-day dispatch.
+  --   Shown next to the price; never used in pricing.
+  preparation_days    integer
+                      constraint products_preparation_days_check
+                      check (preparation_days is null
+                             or (preparation_days >= 0 and preparation_days <= 60)),
   show_address_publicly boolean not null default false,
   approval_status     text not null default 'pending'
                       constraint products_approval_status_check
@@ -1230,6 +1237,7 @@ grant select (
   created_at, updated_at,
   selling_type, local_city, local_delivery_type, local_radius,
   delivery_charge, show_address_publicly,
+  preparation_days,
   focus_keyword, seo_title, seo_description, tags, video_url
 ) on table public.products to anon;
 

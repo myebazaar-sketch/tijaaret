@@ -37,6 +37,25 @@ export function discountPercent(price: number, mrp: number | null): number {
   return Math.round(((mrp - price) / mrp) * 100);
 }
 
+/**
+ * Buyer-facing label for a seller's preparation time.
+ *
+ *   null/undefined -> null (nothing is rendered)
+ *   0              -> "Same-day dispatch"
+ *   1              -> "Ready in 1 day"
+ *   3              -> "Ready in 3 days"
+ */
+export function preparationTimeLabel(days: number | null | undefined): string | null {
+  if (days === null || days === undefined) return null;
+
+  const value = Number(days);
+  if (!Number.isFinite(value) || value < 0) return null;
+
+  if (value === 0) return 'Same-day dispatch';
+  if (value === 1) return 'Ready in 1 day';
+  return `Ready in ${value} days`;
+}
+
 /** Deterministic initials for avatar fallbacks. */
 export function initials(name?: string | null): string {
   if (!name) return '?';

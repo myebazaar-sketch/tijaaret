@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { discountPercent, formatPrice, primaryImage } from '@/lib/utils';
+import { discountPercent, formatPrice, preparationTimeLabel, primaryImage } from '@/lib/utils';
 import { youtubeThumbnailUrl } from '@/lib/youtube';
 import { ProductBadges } from '@/components/product/ProductBadges';
 import type { ProductWithRelations } from '@/lib/types';
@@ -15,6 +15,7 @@ export function ProductCard({ product }: { product: ProductWithRelations }) {
   const href = `/product/${product.slug}`;
   const off = discountPercent(Number(product.price), product.mrp ? Number(product.mrp) : null);
   const outOfStock = product.stock <= 0;
+  const preparationLabel = preparationTimeLabel(product.preparation_days);
 
   return (
     <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-stone-200 bg-white transition-shadow hover:shadow-md">
@@ -93,6 +94,13 @@ export function ProductCard({ product }: { product: ProductWithRelations }) {
             <span className="text-xs text-ink-mute line-through">{formatPrice(product.mrp)}</span>
           )}
         </div>
+
+        {preparationLabel && (
+          <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700">
+            <span aria-hidden>⏱</span>
+            {preparationLabel}
+          </p>
+        )}
       </div>
     </article>
   );

@@ -25,7 +25,7 @@ import {
   SELLING_TYPE_OPTIONS,
   needsLocalDetails,
 } from '@/lib/local';
-import { formatPrice, slugify } from '@/lib/utils';
+import { formatPrice, preparationTimeLabel, slugify } from '@/lib/utils';
 import { parseYouTubeId, youtubeThumbnailUrl } from '@/lib/youtube';
 import { RichTextEditor } from '@/components/seller/RichTextEditor';
 import { ProductSeoSection } from '@/components/seller/ProductSeoSection';
@@ -129,6 +129,12 @@ export function ProductForm({
   const [deliveryCharge, setDeliveryCharge] = useState(
     product ? String(Number(product.delivery_charge ?? 0)) : '0',
   );
+  // Optional dispatch time in days. Blank = not declared, '0' = same day.
+  const [preparationDays, setPreparationDays] = useState(
+    product?.preparation_days === null || product?.preparation_days === undefined
+      ? ''
+      : String(product.preparation_days),
+  );
   // "Show only my city publicly" is the privacy-first default, so it maps to
   // show_address_publicly = false.
   const [hideAddressUntilOrder, setHideAddressUntilOrder] = useState(
@@ -230,6 +236,9 @@ export function ProductForm({
   }, [slug, product?.id, product?.slug]);
 
   const discount = discountFromPrices(Number(price) || 0, mrp ? Number(mrp) : null);
+  const preparationLabel = preparationTimeLabel(
+    preparationDays.trim() === '' ? null : Number(preparationDays),
+  );
   const totalImages = existingImages.length + newFiles.length;
 
   function addFiles(files: FileList | null) {
@@ -330,6 +339,7 @@ export function ProductForm({
           localDeliveryType: localEnabled ? localDeliveryType || null : null,
           localRadius: localEnabled ? localRadius || null : null,
           deliveryCharge: Number(deliveryCharge) || 0,
+          preparationDays: preparationDays.trim() === '' ? null : Number(preparationDays),
           showAddressPublicly: localEnabled ? !hideAddressUntilOrder : false,
         });
 
@@ -986,6 +996,33 @@ export function ProductForm({
                     : 'Free shipping on this product.'}
               </p>
               {err('deliveryCharge')}
+            </div>
+
+            <div>
+              <label htmlFor="preparationDays" className="label">
+                Preparation time (optional)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="preparationDays"
+                  type="number"
+                  min={0}
+                  max={60}
+                  step={1}
+                  inputMode="numeric"
+                  value={preparationDays}
+                  onChange={(event) => setPreparationDays(event.target.value)}
+                  className="input w-24"
+                  placeholder="e.g. 3"
+                />
+                <span className="text-sm text-ink-soft">days</span>
+              </div>
+              <p className="mt-1 text-xs text-ink-mute">
+                {preparationLabel
+                  ? `Buyers will see “${preparationLabel}” next to the price. Use 0 only if you really dispatch the same day.`
+                  : 'How many days you need to pack the order before it is dispatched. Leave empty if you do not want to promise a time.'}
+              </p>
+              {err('preparationDays')}
             </div>
 
             <div>

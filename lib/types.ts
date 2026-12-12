@@ -138,6 +138,11 @@ export interface Product {
   /** The one delivery price for this listing. 0 = free. */
   delivery_charge: number;
   /**
+   * Optional seller-declared dispatch time in days, counted from the paid
+   * order (0 = same day). Null means the seller did not state one.
+   */
+  preparation_days: number | null;
+  /**
    * Seller consent to reveal the pickup point to signed-out shoppers (still
    * delivered by a Server Action, never in page HTML). Default false = city
    * only in public, full address after sign-in.
@@ -397,6 +402,8 @@ export interface ProductInput {
   localRadius: LocalRadius | null;
   /** The one delivery price for this listing. 0 = free. */
   deliveryCharge: number;
+  /** Optional dispatch time in days (0 = same day). Null = not declared. */
+  preparationDays: number | null;
   showAddressPublicly: boolean;
 }
 

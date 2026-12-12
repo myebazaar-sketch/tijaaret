@@ -1,7 +1,9 @@
-Place the site logo here as `logo.png` (or `logo.webp` / `logo.svg`).
+The site logo lives at `public/logo.png` and is imported directly by
+`components/site/BrandLogo.tsx` (`import logo from '@/public/logo.png'`), so it
+is bundled with the app instead of being read from disk at runtime.
 
-It is picked up automatically by `components/site/BrandLogo.tsx` — no code
-change needed after dropping the file in.
+To change the artwork, replace `public/logo.png` — keep the filename and the
+import stays valid.
 
 Export tips:
   - transparent background

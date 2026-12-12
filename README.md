@@ -153,6 +153,12 @@ once. It adds `profiles.email` and teaches the signup trigger about Google’s
 Existing projects adding product videos should run `supabase/product-video.sql`
 once. It adds the optional `products.video_url` column used by the gallery.
 
+Existing projects letting sellers declare a preparation time should run
+`supabase/product-preparation-time.sql` once. It adds the optional
+`products.preparation_days` column (0 = same-day dispatch, `null` = not stated),
+which is shown next to the price. The queries tolerate the column being absent,
+so the site keeps working between deploy and migration.
+
 Existing projects adding verified reviews should run `supabase/reviews-verified.sql`
 once. It adds `is_verified`, `is_approved` and `source` to `reviews`, enforces
 the Delivered-purchase rule in the database, and hides unapproved reviews.
@@ -275,9 +281,12 @@ Implementation notes:
 
 ## 6b. Branding (site logo)
 
-- Drop `logo.png` into `public/` — `components/site/BrandLogo.tsx` finds it at build time and the
-  header swaps the letter badge for your logo. Also accepts `logo.webp` / `logo.svg`.
-- Recommended export: transparent PNG, 72–96 px tall (rendered at 36 px, so 2× for retina),
+- The header logo is `public/logo.png`, imported directly by `components/site/BrandLogo.tsx`
+  (`import logo from '@/public/logo.png'`). Replace that file to change the artwork.
+  Do **not** detect it with `fs.existsSync()` at render time: on Vercel `public/` is served
+  from the CDN and is missing from the serverless bundle, so dynamic pages and ISR
+  re-renders would silently drop the logo and fall back to the letter badge.
+- Recommended export: transparent PNG, 72–96 px tall (rendered at 44 px, so 2× for retina),
   under 200 KB.
 - Favicon: add `app/icon.png` (512×512) and Next.js serves it automatically.
 - Seller store logos are separate: they are uploaded per store from `/seller/dashboard/settings`

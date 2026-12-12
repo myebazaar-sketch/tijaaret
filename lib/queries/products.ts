@@ -64,7 +64,7 @@ function withSeoDefaults(row: Record<string, unknown>): ProductWithRelations {
  * Adds approved-review averages to a listing page in one extra query.
  * Ratings are optional presentation data; a failure leaves the cards as-is.
  */
-async function attachRatings(
+async function attachRatingAverages(
   db: DbClient,
   rows: ProductWithRelations[],
 ): Promise<ProductWithRelations[]> {
@@ -106,6 +106,47 @@ async function attachRatings(
       rating_count: stat?.count ?? 0,
     };
   });
+}
+
+/**
+ * Adds the optional `preparation_days` value (supabase/product-preparation-time.sql).
+ *
+ * It is fetched separately instead of joining the main product SELECT so a
+ * deploy that lands before the migration still works: a missing column (or a
+ * missing anon grant) simply leaves the field null and the badge is hidden.
+ */
+async function attachPreparationDays(
+  db: DbClient,
+  rows: ProductWithRelations[],
+): Promise<ProductWithRelations[]> {
+  if (rows.length === 0) return rows;
+
+  const ids = [...new Set(rows.map((row) => row.id))];
+
+  const { data, error } = await db
+    .from('products')
+    .select('id, preparation_days')
+    .in('id', ids);
+
+  if (error || !data) return rows;
+
+  const days = new Map<string, number | null>();
+  for (const row of data as { id: string; preparation_days: number | null }[]) {
+    days.set(row.id, row.preparation_days);
+  }
+
+  return rows.map((row) => ({ ...row, preparation_days: days.get(row.id) ?? null }));
+}
+
+/**
+ * Everything a listing card or product page needs on top of the base row:
+ * approved-review averages plus the optional preparation time.
+ */
+async function attachRatings(
+  db: DbClient,
+  rows: ProductWithRelations[],
+): Promise<ProductWithRelations[]> {
+  return attachPreparationDays(db, await attachRatingAverages(db, rows));
 }
 
 /** Columns for the seller's own rows (owner-only, includes the private fields). */
@@ -218,10 +259,17 @@ export async function getProductBySlug(slug: string): Promise<ProductWithRelatio
       .maybeSingle();
 
     if (fallback.error || !fallback.data) return null;
-    return withSeoDefaults(fallback.data as Record<string, unknown>);
+    const [fallbackRow] = await attachPreparationDays(db, [
+      withSeoDefaults(fallback.data as Record<string, unknown>),
+    ]);
+    return fallbackRow ?? null;
   }
 
-  return (data as unknown as ProductWithRelations | null) ?? null;
+  const row = (data as unknown as ProductWithRelations | null) ?? null;
+  if (!row) return null;
+
+  const [withPrep] = await attachPreparationDays(db, [row]);
+  return withPrep ?? null;
 }
 
 export interface SearchProductsOptions {
@@ -483,8 +531,15 @@ export async function getSellerProductById(
       .maybeSingle();
 
     if (fallback.error || !fallback.data) return null;
-    return withSeoDefaults(fallback.data as Record<string, unknown>);
+    const [fallbackRow] = await attachPreparationDays(db, [
+      withSeoDefaults(fallback.data as Record<string, unknown>),
+    ]);
+    return fallbackRow ?? null;
   }
 
-  return (data as unknown as ProductWithRelations | null) ?? null;
+  const row = (data as unknown as ProductWithRelations | null) ?? null;
+  if (!row) return null;
+
+  const [withPrep] = await attachPreparationDays(db, [row]);
+  return withPrep ?? null;
 }
