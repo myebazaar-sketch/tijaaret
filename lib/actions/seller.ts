@@ -206,9 +206,18 @@ export async function registerStore(
     return { ok: false, error: error.message };
   }
 
-  // Promote the buyer account to a seller and store the owner's display name.
+  // Promote a *buyer* account to seller and store the owner's display name.
   // The `guard_profile_role` trigger explicitly allows buyer -> seller.
-  await db.from('profiles').update({ name: data.ownerName, role: 'seller' }).eq('id', user.id);
+  //
+  // The `role = 'buyer'` filter matters: an admin who opens a store (or a seller
+  // re-submitting) keeps their role. Seller access is granted by the `sellers`
+  // row, not by the profile role, and `middleware.ts` lets admins into
+  // /seller/dashboard — so "admin + seller" is a valid combination.
+  await db
+    .from('profiles')
+    .update({ name: data.ownerName, role: 'seller' })
+    .eq('id', user.id)
+    .eq('role', 'buyer');
 
   revalidatePath('/seller/dashboard');
   revalidatePath('/');

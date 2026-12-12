@@ -11,7 +11,7 @@
 import { useEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { checkStoreSlug, registerStore } from '@/lib/actions/seller';
-import { BUCKETS, uploadImage, validateImageFile } from '@/lib/storage';
+import { BUCKETS, SELLER_BANNER_SPEC, SELLER_LOGO_SPEC, uploadImage, validateImageFile } from '@/lib/storage';
 import { slugify } from '@/lib/utils';
 
 type SlugStatus = 'idle' | 'checking' | 'available' | 'taken' | 'invalid';
@@ -354,6 +354,9 @@ export function StoreRegisterForm({
               />
             </div>
             <FieldError message={fieldErrors.logo} />
+            <p className="mt-1 text-xs text-ink-mute">
+              Square, {SELLER_LOGO_SPEC}. Shown in a rounded square on your store page.
+            </p>
           </div>
 
           <div>
@@ -382,6 +385,10 @@ export function StoreRegisterForm({
               />
             </div>
             <FieldError message={fieldErrors.banner} />
+            <p className="mt-1 text-xs text-ink-mute">
+              Wide {SELLER_BANNER_SPEC}. Keep the important part in the centre — phones crop
+              the sides.
+            </p>
           </div>
 
           <p className="text-xs text-ink-mute sm:col-span-2">

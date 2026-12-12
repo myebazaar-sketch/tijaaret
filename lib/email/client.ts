@@ -25,6 +25,7 @@ export interface SendEmailInput {
 }
 
 let warnedAboutMissingKey = false;
+let warnedAboutPrivateLogo = false;
 
 export function isEmailConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY);
@@ -87,7 +88,36 @@ export async function sendEmail(input: SendEmailInput): Promise<boolean> {
   }
 }
 
-/** Absolute URL of the site logo, used by every template. */
+/**
+ * Absolute URL of the site logo, used by every template.
+ *
+ * Default: `<site origin>/logo.png` — the same file as the header.
+ *
+ * Override with `EMAIL_LOGO_URL` when the deployment's own origin is not
+ * reachable from a mail client. That is the case on Vercel preview URLs (and
+ * on the default `*.vercel.app` production host), which sit behind Vercel
+ * Authentication and answer an image request with a 302 to the SSO login page
+ * instead of the PNG — the inbox then shows a broken image.
+ */
 export function emailLogoUrl(): string {
-  return `${getSiteUrl()}/logo.png`;
+  const explicit = process.env.EMAIL_LOGO_URL?.trim();
+  if (explicit) return explicit;
+
+  const url = `${getSiteUrl()}/logo.png`;
+
+  // Warn once so a misconfigured deployment is obvious in the logs instead of
+  // silently sending broken images to buyers.
+  if (
+    !warnedAboutPrivateLogo &&
+    process.env.NODE_ENV === 'production' &&
+    /^https?:\/\/(localhost|127\.0\.0\.1|[^/]+\.vercel\.app)/i.test(url)
+  ) {
+    warnedAboutPrivateLogo = true;
+    console.warn(
+      `[email] Logo URL is not publicly reachable: ${url}. ` +
+        'Set EMAIL_LOGO_URL (e.g. https://tijaaret.com/logo.png) or NEXT_PUBLIC_SITE_URL.',
+    );
+  }
+
+  return url;
 }

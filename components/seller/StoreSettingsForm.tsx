@@ -7,7 +7,7 @@
 
 import { useState, useTransition } from 'react';
 import { updateStoreSettings } from '@/lib/actions/seller';
-import { BUCKETS, uploadImage, validateImageFile } from '@/lib/storage';
+import { BUCKETS, SELLER_BANNER_SPEC, SELLER_LOGO_SPEC, uploadImage, validateImageFile } from '@/lib/storage';
 import {
   LOCAL_CITIES,
   SELLING_TYPE_OPTIONS,
@@ -253,6 +253,9 @@ export function StoreSettingsForm({
               className="block w-full text-xs text-ink-soft file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-brand-800"
             />
             {logoPreview && <p className="mt-1 text-xs text-brand-700">New logo selected</p>}
+            <p className="mt-1 text-xs text-ink-mute">
+              Square, {SELLER_LOGO_SPEC}. Logo up to 2 MB.
+            </p>
           </div>
 
           <div>
@@ -267,6 +270,10 @@ export function StoreSettingsForm({
               className="block w-full text-xs text-ink-soft file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-brand-800"
             />
             {bannerPreview && <p className="mt-1 text-xs text-brand-700">New banner selected</p>}
+            <p className="mt-1 text-xs text-ink-mute">
+              Wide {SELLER_BANNER_SPEC}. Keep the important part in the centre — phones crop
+              the sides. Banner up to 5 MB.
+            </p>
           </div>
         </div>
       </section>

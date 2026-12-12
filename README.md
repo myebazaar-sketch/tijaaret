@@ -257,8 +257,13 @@ Implementation notes:
   by the mail provider and a failure cannot roll back an order.
 - Recipients are resolved with the service-role client (`auth.users` holds the address;
   `profiles` does not), which is why `lib/email/order-emails.ts` is server-only.
-- Templates are table-based HTML with inline CSS and the site logo from
-  `${NEXT_PUBLIC_SITE_URL}/logo.png` — the same `public/logo.png` as the header.
+- Templates are table-based HTML with inline CSS and the site logo resolved by
+  `emailLogoUrl()` (`lib/email/client.ts`): `${NEXT_PUBLIC_SITE_URL}/logo.png` — the same
+  `public/logo.png` as the header — or the `EMAIL_LOGO_URL` override when emails are sent
+  from a host mail clients cannot reach (Vercel preview / `*.vercel.app` URLs are behind
+  deployment protection and return an SSO redirect instead of the image).
+- Supabase Auth templates (OTP code) need the same absolute URL for their `<img>`; see
+  `DEPLOY.md` step 5.
 
 ---
 
@@ -291,6 +296,10 @@ Implementation notes:
 - Favicon: add `app/icon.png` (512×512) and Next.js serves it automatically.
 - Seller store logos are separate: they are uploaded per store from `/seller/dashboard/settings`
   and live in the `seller-assets` Supabase Storage bucket.
+- Seller artwork sizes are shown in both branding forms (`SELLER_LOGO_SPEC` / `SELLER_BANNER_SPEC`
+  in `lib/storage.ts`): logo 512 × 512 px (1:1, ≤2 MB), banner 1600 × 400 px (4:1, ≤5 MB).
+  The storefront renders the banner in a 4:1 box on desktop (3:1 on phones), so exports are
+  never cropped on desktop.
 
 ---
 

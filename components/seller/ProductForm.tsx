@@ -700,7 +700,10 @@ export function ProductForm({
                       onChange={(event) => setIsHalal(event.target.checked)}
                       className="h-4 w-4 rounded border-stone-300 text-brand-600"
                     />
-                    Halal certified product
+                    Halal
+                    <span className="text-xs text-ink-mute">
+                      (shows a Halal bubble on the listing)
+                    </span>
                   </label>
                 </div>
               </div>

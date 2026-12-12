@@ -26,6 +26,17 @@ export type BucketName = (typeof BUCKETS)[keyof typeof BUCKETS];
 /** Product galleries are capped at 5 images (first one is the main image). */
 export const MAX_PRODUCT_IMAGES = 5;
 
+/**
+ * Recommended artwork sizes, shown in the seller branding blocks so nobody has
+ * to guess. The store banner is rendered 4:1 on desktop (3:1 on phones) and the
+ * logo sits in a rounded square, so these exports never need cropping:
+ *
+ *   banner 1600 × 400 px (4:1)  -> crisp on retina, ~1/8 of the file size limit
+ *   logo   512 × 512 px (1:1)   -> sharp at the 80 px store-header size
+ */
+export const SELLER_BANNER_SPEC = '1600 × 400 px (4:1)';
+export const SELLER_LOGO_SPEC = '512 × 512 px (1:1)';
+
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 

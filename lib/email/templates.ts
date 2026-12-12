@@ -1,4 +1,5 @@
 import { env, getSiteUrl } from '@/lib/env';
+import { emailLogoUrl } from '@/lib/email/client';
 import { formatPrice } from '@/lib/utils';
 
 /**
@@ -168,6 +169,7 @@ function layout(options: {
   footerNote?: string;
 }): string {
   const siteUrl = getSiteUrl();
+  const logoUrl = emailLogoUrl();
 
   return `<!doctype html>
 <html lang="en">
@@ -187,7 +189,7 @@ function layout(options: {
             <tr>
               <td style="padding:20px 24px;border-bottom:1px solid ${BORDER}">
                 <a href="${esc(siteUrl)}" style="text-decoration:none;display:inline-block">
-                  <img src="${esc(siteUrl)}/logo.png" alt="${esc(env.siteName)}"
+                  <img src="${esc(logoUrl)}" alt="${esc(env.siteName)}"
                        width="${LOGO_WIDTH}" height="48"
                        style="display:block;border:0;outline:none;height:48px;width:auto">
                 </a>

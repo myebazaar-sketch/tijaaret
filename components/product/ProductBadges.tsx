@@ -47,7 +47,19 @@ export function ProductBadges({
 
       {isHalal && (
         <li>
-          <span className="badge gap-1 border border-gold-300 bg-gold-50 font-semibold text-gold-800">
+          <span
+            className="badge gap-1 border border-gold-300 bg-gold-50 font-semibold text-gold-800"
+            aria-label="Halal"
+          >
+            {/* Crescent bubble — the mark sellers declared for this product. */}
+            <svg
+              aria-hidden
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="h-3.5 w-3.5 shrink-0"
+            >
+              <path d="M15.6 2.4a9.6 9.6 0 1 0 6 17.2 8 8 0 0 1-6-17.2Z" />
+            </svg>
             Halal
           </span>
         </li>

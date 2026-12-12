@@ -22,6 +22,8 @@ interface ProfileSummary {
   name: string | null;
   avatar: string | null;
   role: Role;
+  /** True when the user owns a store (works for admins who also sell). */
+  hasStore: boolean;
 }
 
 export function UserMenu() {
@@ -44,11 +46,16 @@ export function UserMenu() {
         return;
       }
 
-      const { data } = await supabase
-        .from('profiles')
-        .select('name, avatar, role')
-        .eq('id', nextUser.id)
-        .maybeSingle();
+      const [{ data }, { data: store }] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('name, avatar, role')
+          .eq('id', nextUser.id)
+          .maybeSingle(),
+        // Seller access comes from the store row, not the profile role, so an
+        // admin can run a store too.
+        supabase.from('sellers').select('id').eq('user_id', nextUser.id).maybeSingle(),
+      ]);
 
       if (!active) return;
       const row = data as { name?: string | null; avatar?: string | null; role?: Role } | null;
@@ -56,6 +63,7 @@ export function UserMenu() {
         name: row?.name ?? null,
         avatar: row?.avatar ?? null,
         role: row?.role ?? null,
+        hasStore: Boolean(store),
       });
     };
 
@@ -132,6 +140,7 @@ export function UserMenu() {
   const avatarUrl =
     profile?.avatar || String(metadata.avatar_url ?? metadata.picture ?? '').trim() || '';
   const role = profile?.role ?? null;
+  const hasStore = profile?.hasStore ?? false;
 
   return (
     <div ref={menuRef} className="relative">
@@ -183,7 +192,9 @@ export function UserMenu() {
             <p className="truncate text-sm font-semibold text-ink">{displayName}</p>
             <p className="truncate text-xs text-ink-mute">{user.email ?? user.phone}</p>
             {role && (
-              <span className="badge mt-1.5 bg-stone-100 capitalize text-stone-700">{role}</span>
+              <span className="badge mt-1.5 bg-stone-100 capitalize text-stone-700">
+                {hasStore && role !== 'seller' ? `${role} · seller` : role}
+              </span>
             )}
           </div>
 
@@ -211,7 +222,7 @@ export function UserMenu() {
           >
             My Blog Posts
           </Link>
-          {role === 'seller' && (
+          {(hasStore || role === 'seller') && (
             <Link
               href="/seller/dashboard"
               role="menuitem"

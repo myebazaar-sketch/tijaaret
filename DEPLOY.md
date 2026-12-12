@@ -82,7 +82,7 @@ and `.vercel/`. **Never commit real keys.**
      and replace the body with:
 
      ```html
-     <img src="{{ .SiteURL }}/logo.png" alt="Tijaaret" width="147" height="48"
+     <img src="https://tijaaret.com/logo.png" alt="Tijaaret" width="147" height="48"
           style="display:block;margin:0 0 20px;height:48px;width:auto;border:0">
      <h2>Your Tijaaret code</h2>
      <p>Enter this code on the login page:</p>
@@ -90,8 +90,12 @@ and `.vercel/`. **Never commit real keys.**
      <p>The code expires in 10 minutes. If you did not ask for it, ignore this email.</p>
      ```
 
-     The logo is served by the app itself (`public/logo.png`), so `{{ .SiteURL }}` must be the
-     **production domain** (step 7). Until it is, the image in auth emails is broken.
+     The logo is served by the app itself (`public/logo.png`), so the `src` must be an
+     **absolute production URL** — replace `https://tijaaret.com` with your own domain.
+     Prefer it over `{{ .SiteURL }}`: if the auth **Site URL** is ever the default
+     `*.vercel.app` host, that host answers image requests with a 302 to Vercel's SSO
+     login page (deployment protection), and the logo renders as a broken image.
+     Until the absolute URL is in place, the image in auth emails is broken.
 
      Delete the `{{ .ConfirmationURL }}` link if you want code-only logins (recommended — a
      click-through link signs in whatever browser opens it). Keep the link only if you want

@@ -139,7 +139,8 @@ export function organizationJsonLd(): JsonLdObject {
     url,
     slogan: env.siteTagline,
     description: `${env.siteName} is a multi-seller online marketplace where verified stores sell to buyers across India.`,
-    logo: `${url}/icon.png`,
+    // Must be a real file — /icon.png does not exist in this project.
+    logo: `${url}/logo.png`,
     sameAs: [],
     contactPoint: [
       {

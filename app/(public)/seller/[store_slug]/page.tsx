@@ -74,7 +74,9 @@ export default async function SellerPage({ params }: PageProps) {
 
       <div className="container-page max-w-5xl">
         {/* ----------------------------- Banner ----------------------------- */}
-        <div className="relative mx-auto mt-6 h-32 w-full overflow-hidden rounded-2xl border border-stone-200 bg-gradient-to-r from-brand-700 via-brand-600 to-brand-500 sm:h-44">
+        {/* 3:1 on phones, 4:1 from sm — the same box the seller is told to
+            export (1600 × 400 px), so artwork is never cropped on desktop. */}
+        <div className="relative mx-auto mt-6 aspect-[3/1] w-full overflow-hidden rounded-2xl border border-stone-200 bg-gradient-to-r from-brand-700 via-brand-600 to-brand-500 sm:aspect-[4/1]">
           {seller.banner && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
