@@ -1,9 +1,10 @@
+import { AnnouncementBar } from '@/components/site/AnnouncementBar';
 import { Header } from '@/components/site/Header';
 import { Footer } from '@/components/site/Footer';
 
 /**
- * Public shell: header + footer around every marketing / catalogue page.
- * No session reads here, so children stay cacheable.
+ * Public shell: announcement bar + header + footer around every marketing /
+ * catalogue page. No session reads here, so children stay cacheable.
  */
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -14,6 +15,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       >
         Skip to content
       </a>
+      <AnnouncementBar />
       <Header />
       <main id="main" className="flex-1">
         {children}

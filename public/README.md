@@ -13,3 +13,14 @@ Export tips:
 
 Favicon: put a 512×512 PNG at `app/icon.png` and it becomes the browser tab
 icon automatically (Next.js App Router file convention).
+
+Homepage artwork (replace these, keep the filenames):
+
+  - `hero.jpg`   — 4:3 illustration, ~1200×900, under 200 KB. Rendered at
+                   up to 380 px tall in the hero.
+  - `blog-1.jpg` — 4:3 thumbnail (~480×360).
+  - `blog-2.jpg` — 4:3 thumbnail (~480×360).
+  - `blog-3.jpg` — 4:3 thumbnail (~480×360).
+
+The `blog-*.jpg` files are only used as fallbacks until the blog has three
+approved posts with cover images.

@@ -1,47 +1,37 @@
 import Link from 'next/link';
 import { env } from '@/lib/env';
+import { PRIMARY_CATEGORIES } from '@/lib/navigation';
 import { BrandLogo } from '@/components/site/BrandLogo';
 
-const CURRENT_YEAR = new Date().getFullYear();
-
-/**
- * Static site footer.
- * Category links point at the slugs seeded by `supabase/schema.sql`, so they are
- * real, indexable URLs rather than search query strings.
- */
-const FOOTER_CATEGORIES = [
-  { label: 'Fashion', slug: 'fashion' },
-  { label: 'Grocery & Staples', slug: 'grocery-staples' },
-  { label: 'Beauty & Personal Care', slug: 'beauty-personal-care' },
-  { label: 'Home & Kitchen', slug: 'home-kitchen' },
-  { label: 'Electronics', slug: 'electronics' },
+const QUICK_LINKS = [
+  { label: 'Become a Seller', href: '/become-a-seller' },
+  { label: 'Login', href: '/login' },
+  { label: 'Cart', href: '/cart' },
+  { label: 'Blogs', href: '/blog' },
 ];
 
 export function Footer() {
+  const year = new Date().getFullYear();
+  const whatsapp = env.contactWhatsapp;
+
   return (
-    <footer className="mt-16 border-t border-stone-200 bg-stone-50">
-      <div className="container-page grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-4">
+    <footer className="border-t border-line bg-white">
+      <div className="container-page grid gap-8 py-9 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <Link href="/" aria-label={`${env.siteName} home`} className="inline-flex">
-            <BrandLogo className="h-9" />
+            <BrandLogo className="h-8" />
           </Link>
-          <p className="mt-3 text-base font-bold text-ink">
-            {`${env.siteName} - ${env.siteTagline}`}
-          </p>
-          <p className="mt-2 max-w-xs text-sm leading-relaxed text-ink-mute">
-            A marketplace where verified stores sell to buyers across India.
+          <p className="mt-2 text-sm font-semibold text-ink">{env.siteTagline}</p>
+          <p className="mt-1 max-w-xs text-xs leading-relaxed text-ink-mute">
+            A marketplace where verified stores sell honestly — attars, halal foods, pantry
+            staples and everyday essentials from sellers near you.
           </p>
         </div>
 
-        <nav aria-label="Shop">
-          <p className="text-sm font-semibold text-ink">Shop</p>
-          <ul className="mt-3 space-y-2 text-sm text-ink-mute">
-            <li>
-              <Link href="/search" className="hover:text-brand-700">
-                All products
-              </Link>
-            </li>
-            {FOOTER_CATEGORIES.map((category) => (
+        <nav aria-label="Categories">
+          <p className="text-sm font-semibold text-ink">Categories</p>
+          <ul className="mt-3 space-y-2 text-xs text-ink-mute">
+            {PRIMARY_CATEGORIES.map((category) => (
               <li key={category.slug}>
                 <Link href={`/category/${category.slug}`} className="hover:text-brand-700">
                   {category.label}
@@ -51,62 +41,57 @@ export function Footer() {
           </ul>
         </nav>
 
-        <nav aria-label="Sellers">
-          <p className="text-sm font-semibold text-ink">Sell with us</p>
-          <ul className="mt-3 space-y-2 text-sm text-ink-mute">
-            <li>
-              <Link href="/seller/register" className="hover:text-brand-700">
-                Open a store
-              </Link>
-            </li>
-            <li>
-              <Link href="/seller/dashboard" className="hover:text-brand-700">
-                Seller dashboard
-              </Link>
-            </li>
-            <li>
-              <Link href="/become-a-seller" className="hover:text-brand-700">
-                How selling works
-              </Link>
-            </li>
+        <nav aria-label="Quick links">
+          <p className="text-sm font-semibold text-ink">Quick Links</p>
+          <ul className="mt-3 space-y-2 text-xs text-ink-mute">
+            {QUICK_LINKS.map((link) => (
+              <li key={link.href}>
+                <Link href={link.href} className="hover:text-brand-700">
+                  {link.label}
+                </Link>
+              </li>
+            ))}
           </ul>
         </nav>
 
-        <nav aria-label="Account">
-          <p className="text-sm font-semibold text-ink">Account</p>
-          <ul className="mt-3 space-y-2 text-sm text-ink-mute">
+        <div>
+          <p className="text-sm font-semibold text-ink">Contact</p>
+          <ul className="mt-3 space-y-2 text-xs text-ink-mute">
             <li>
-              <Link href="/login" className="hover:text-brand-700">
-                Sign in
-              </Link>
+              <a href={`mailto:${env.contactEmail}`} className="hover:text-brand-700">
+                {env.contactEmail}
+              </a>
             </li>
-            <li>
-              <Link href="/account" className="hover:text-brand-700">
-                My account
-              </Link>
-            </li>
-            <li>
-              <Link href="/blog" className="hover:text-brand-700">
-                Blog
-              </Link>
-            </li>
+            {whatsapp && (
+              <li>
+                <a
+                  href={`https://wa.me/${whatsapp}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-brand-700"
+                >
+                  WhatsApp us
+                </a>
+              </li>
+            )}
             <li>
               <Link href="/sitemap.xml" className="hover:text-brand-700">
                 Sitemap
               </Link>
             </li>
           </ul>
-        </nav>
+        </div>
       </div>
 
-      <div className="border-t border-stone-200">
-        <div className="container-page flex flex-col gap-2 py-6 text-xs text-ink-mute sm:flex-row sm:items-center sm:justify-between">
+      <div className="border-t border-line bg-mist">
+        <div className="container-page flex flex-col gap-1.5 py-4 text-[11px] text-ink-mute sm:flex-row sm:items-center sm:justify-between">
           <p>
-            © {CURRENT_YEAR} {env.siteName}. All rights reserved.
+            © {year} {env.siteName}.com - {env.siteTagline}
           </p>
-          <p>All prices in INR (₹). Shipped across India.</p>
+          <p>All prices in INR (₹).</p>
         </div>
       </div>
     </footer>
   );
 }
+

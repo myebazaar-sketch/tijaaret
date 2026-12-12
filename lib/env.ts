@@ -25,6 +25,15 @@ export const env = {
 
   googleSiteVerification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || '',
   bingSiteVerification: process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION || '',
+
+  /** Support email shown in the footer. */
+  contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'orders@tijaaret.com',
+  /**
+   * WhatsApp number in international format without punctuation, e.g.
+   * `919876543210`. The footer hides the WhatsApp link until this is set, so we
+   * never publish a placeholder number.
+   */
+  contactWhatsapp: (process.env.NEXT_PUBLIC_CONTACT_WHATSAPP || '').replace(/[^\d]/g, ''),
 } as const;
 
 /** True when the public Supabase credentials are present. */

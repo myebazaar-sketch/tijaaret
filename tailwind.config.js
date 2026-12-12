@@ -38,6 +38,9 @@ module.exports = {
           soft: '#374151',
           mute: '#6b7280',
         },
+        // Homepage surfaces: alternating white / light grey, hairline borders.
+        mist: '#F8F9FA',
+        line: '#EDEDED',
       },
       fontFamily: {
         sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
