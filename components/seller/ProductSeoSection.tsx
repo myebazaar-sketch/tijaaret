@@ -9,6 +9,7 @@
  */
 
 import { useState } from 'react';
+import { buildFocusKeyword, buildSeoTitle } from '@/lib/seo-autofill';
 
 interface ProductSeoSectionProps {
   name: string;
@@ -21,6 +22,10 @@ interface ProductSeoSectionProps {
   slugError?: string;
   /** True while the duplicate-slug check is in flight. */
   slugChecking?: boolean;
+  /** Second-hand listings suggest different search phrasing. */
+  isUsed?: boolean;
+  /** Rebuild keyword, title, description and tags from the current title. */
+  onAutofillFromTitle?: () => void;
   focusKeyword: string;
   onFocusKeywordChange: (value: string) => void;
   seoTitle: string;
@@ -48,22 +53,20 @@ export function buildKeywordSuggestions(
   name: string,
   categoryName: string,
   weight: string,
+  used = false,
 ): string[] {
-  const product = name.trim();
-  const base = product.toLowerCase();
+  const base = buildFocusKeyword({ name, weight });
+  if (!base) return [];
+
   const category = categoryName.trim().toLowerCase();
-  const size = weight.trim().toLowerCase();
 
-  const candidates = uniqueList([
+  return uniqueList([
     base,
-    size ? `${base} ${size}` : '',
-    base ? `best ${base}` : '',
-    base ? `${base} online` : '',
-    base ? `buy ${base}` : '',
     category && !base.includes(category) ? `${base} ${category}` : '',
-  ]);
-
-  return candidates.slice(0, 5);
+    used ? `${base} second hand` : `buy ${base}`,
+    used ? `used ${base}` : `${base} online`,
+    `${base} price`,
+  ]).slice(0, 5);
 }
 
 export function ProductSeoSection({
@@ -75,6 +78,8 @@ export function ProductSeoSection({
   onSlugChange,
   slugError,
   slugChecking = false,
+  isUsed = false,
+  onAutofillFromTitle,
   focusKeyword,
   onFocusKeywordChange,
   seoTitle,
@@ -92,7 +97,8 @@ export function ProductSeoSection({
   const domainPath = `tijaaret.com › product › ${slug || 'your-product'}`;
   const previewTitle =
     seoTitle.trim() ||
-    (name ? `${name}${weight ? ` - ${weight}` : ''} | ${storeName} on Tijaaret` : 'Product title');
+    buildSeoTitle({ name, weight, storeName }) ||
+    'Product title';
   const previewDescription =
     seoDescription.trim() ||
     'Your Google snippet will appear here as you write the SEO description.';
@@ -118,9 +124,22 @@ export function ProductSeoSection({
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-bold text-ink">SEO – Google Mein Kaise Dikhega</h2>
         <span className="badge bg-brand-50 text-brand-800">Search visibility</span>
+        {onAutofillFromTitle && (
+          <button
+            type="button"
+            onClick={onAutofillFromTitle}
+            disabled={!name.trim()}
+            className="btn-secondary ml-auto !py-1.5 !text-xs"
+            title="Rebuild the keyword, title, description and tags from the listing title"
+          >
+            ⚡ Auto-fill from title
+          </button>
+        )}
       </div>
       <p className="mt-1 text-xs text-ink-mute">
-        Tell Google exactly what this product is. One product = one main keyword.
+        {isUsed
+          ? 'Used items rank on the item name plus the city. These fields fill themselves from the title — edit any field and it stops changing. One listing = one main keyword.'
+          : 'Tell Google exactly what this product is. One product = one main keyword. Everything below auto-fills from the title until you edit it.'}
       </p>
 
       <div className="mt-5 space-y-5">
@@ -140,7 +159,7 @@ export function ProductSeoSection({
             />
             <button
               type="button"
-              onClick={() => setSuggestions(buildKeywordSuggestions(name, categoryName, weight))}
+              onClick={() => setSuggestions(buildKeywordSuggestions(name, categoryName, weight, isUsed))}
               className="btn-secondary !py-2 !text-xs"
             >
               Suggest Keywords

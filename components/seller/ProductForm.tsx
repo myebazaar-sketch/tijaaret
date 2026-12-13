@@ -33,6 +33,12 @@ import {
   needsLocalDetails,
 } from '@/lib/local';
 import { formatPrice, preparationTimeLabel, slugify } from '@/lib/utils';
+import {
+  buildFocusKeyword,
+  buildSeoDescription,
+  buildSeoTags,
+  buildSeoTitle,
+} from '@/lib/seo-autofill';
 import { parseYouTubeId, youtubeThumbnailUrl } from '@/lib/youtube';
 import { RichTextEditor } from '@/components/seller/RichTextEditor';
 import { ProductSeoSection } from '@/components/seller/ProductSeoSection';
@@ -47,14 +53,6 @@ import type {
 } from '@/lib/types';
 
 type VegChoice = 'veg' | 'non_veg' | 'na';
-
-/** Cut text at a word boundary so auto-filled SEO descriptions never end mid-word. */
-function clampText(input: string, max: number): string {
-  if (input.length <= max) return input;
-  const cut = input.slice(0, max);
-  const lastSpace = cut.lastIndexOf(' ');
-  return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd();
-}
 
 /** Store-level defaults applied to a brand-new listing. */
 export interface SellingDefaults {
@@ -116,10 +114,15 @@ export function ProductForm({
   const [seoTitle, setSeoTitle] = useState(product?.seo_title ?? '');
   const [seoDescription, setSeoDescription] = useState(product?.seo_description ?? '');
   const [tags, setTags] = useState<string[]>(product?.tags ?? []);
+  // Autofill keeps writing until the seller edits that field themselves.
+  const [focusKeywordTouched, setFocusKeywordTouched] = useState(
+    Boolean(product?.focus_keyword),
+  );
   const [seoTitleTouched, setSeoTitleTouched] = useState(Boolean(product?.seo_title));
   const [seoDescriptionTouched, setSeoDescriptionTouched] = useState(
     Boolean(product?.seo_description),
   );
+  const [tagsTouched, setTagsTouched] = useState(Boolean(product?.tags?.length));
 
   const [isHalal, setIsHalal] = useState(product?.is_halal ?? false);
   const [isVeg, setIsVeg] = useState<VegChoice>((product?.is_veg as VegChoice) ?? 'na');
@@ -209,32 +212,48 @@ export function ProductForm({
     if (!slugTouched) setSlug(slugify(name));
   }, [name, slugTouched]);
 
-  // Auto SEO title: "[Product Name] - [Weight] | [Store Name] on Tijaaret".
+  // One keyword per listing, derived from the title until the seller overrides it.
+  useEffect(() => {
+    if (focusKeywordTouched) return;
+    setFocusKeyword(buildFocusKeyword({ name, weight }));
+  }, [name, weight, focusKeywordTouched]);
+
+  // Auto SEO title: "[Name] - [Size] | [Store] on Tijaaret", clamped to 60.
   useEffect(() => {
     if (seoTitleTouched) return;
-    const productName = name.trim();
-    if (!productName) {
-      setSeoTitle('');
-      return;
-    }
-    const weightPart = weight ? ` - ${weight}` : '';
-    setSeoTitle(`${productName}${weightPart} | ${storeName} on Tijaaret`);
+    setSeoTitle(buildSeoTitle({ name, weight, storeName }));
   }, [name, weight, storeName, seoTitleTouched]);
 
-  // Auto SEO description with the trust-first tagline.
+  // Auto SEO description: keyword first, seller's line, then trust/CTA copy.
   useEffect(() => {
     if (seoDescriptionTouched) return;
-    const productName = name.trim();
-    if (!productName) {
-      setSeoDescription('');
-      return;
-    }
-    const short = shortDescription.trim().replace(/\.$/, '');
-    const text = `Buy ${productName} from ${storeName} on Tijaaret.${
-      short ? ` ${short}.` : ''
-    } COD Available. Niyat Saaf, Deal Laajawab.`;
-    setSeoDescription(clampText(text, 160));
-  }, [name, shortDescription, storeName, seoDescriptionTouched]);
+    setSeoDescription(
+      buildSeoDescription({
+        name,
+        weight,
+        shortDescription,
+        categoryName: category?.name,
+        storeName,
+        city: localCity,
+        used: isUsed,
+      }),
+    );
+  }, [
+    name,
+    weight,
+    shortDescription,
+    category?.name,
+    storeName,
+    localCity,
+    isUsed,
+    seoDescriptionTouched,
+  ]);
+
+  // Related searches, derived from the title until the seller edits them.
+  useEffect(() => {
+    if (tagsTouched) return;
+    setTags(buildSeoTags({ name, weight, categoryName: category?.name, used: isUsed }));
+  }, [name, weight, category?.name, isUsed, tagsTouched]);
 
   // Debounced duplicate-slug check against the database.
   useEffect(() => {
@@ -409,6 +428,29 @@ export function ProductForm({
         setError(uploadError instanceof Error ? uploadError.message : 'Upload failed.');
       }
     });
+  }
+
+  /** Rebuild every SEO field from the current title (explicit seller action). */
+  function autofillSeo() {
+    setFocusKeywordTouched(false);
+    setSeoTitleTouched(false);
+    setSeoDescriptionTouched(false);
+    setTagsTouched(false);
+
+    setFocusKeyword(buildFocusKeyword({ name, weight }));
+    setSeoTitle(buildSeoTitle({ name, weight, storeName }));
+    setSeoDescription(
+      buildSeoDescription({
+        name,
+        weight,
+        shortDescription,
+        categoryName: category?.name,
+        storeName,
+        city: localCity,
+        used: isUsed,
+      }),
+    );
+    setTags(buildSeoTags({ name, weight, categoryName: category?.name, used: isUsed }));
   }
 
   const err = (key: string) =>
@@ -606,8 +648,13 @@ export function ProductForm({
           }}
           slugError={slugError}
           slugChecking={slugChecking}
+          isUsed={isUsed}
+          onAutofillFromTitle={autofillSeo}
           focusKeyword={focusKeyword}
-          onFocusKeywordChange={setFocusKeyword}
+          onFocusKeywordChange={(value) => {
+            setFocusKeywordTouched(true);
+            setFocusKeyword(value);
+          }}
           seoTitle={seoTitle}
           onSeoTitleChange={(value) => {
             setSeoTitleTouched(true);
@@ -619,7 +666,10 @@ export function ProductForm({
             setSeoDescription(value);
           }}
           tags={tags}
-          onTagsChange={setTags}
+          onTagsChange={(value) => {
+            setTagsTouched(true);
+            setTags(value);
+          }}
         />
 
         {/* --------------------------- Attributes ---------------------------- */}
