@@ -266,6 +266,8 @@ export type ProductSort = 'newest' | 'price-asc' | 'price-desc';
 
 export interface ListProductsOptions {
   categoryId?: string | null;
+  /** Match any of these categories (used by homepage shelves / related groups). */
+  categoryIds?: string[] | null;
   sellerId?: string | null;
   limit?: number;
   offset?: number;
@@ -282,6 +284,7 @@ export interface ListProductsResult {
 /** Paginated catalogue listing. */
 export async function listProducts({
   categoryId,
+  categoryIds = null,
   sellerId,
   limit = 24,
   offset = 0,
@@ -300,6 +303,9 @@ export async function listProducts({
 
     if (applyFilter) query = query.eq('item_condition', 'new');
     if (categoryId) query = query.eq('category_id', categoryId);
+    else if (categoryIds && categoryIds.length > 0) {
+      query = query.in('category_id', categoryIds);
+    }
     if (sellerId) query = query.eq('seller_id', sellerId);
 
     if (localCity) {
