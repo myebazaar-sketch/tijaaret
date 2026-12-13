@@ -39,9 +39,14 @@ export default async function SellerProductsPage() {
             before going live
           </p>
         </div>
-        <Link href="/seller/dashboard/products/new" className="btn-primary">
-          Add product
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/seller/dashboard/used" className="btn-secondary">
+            Used items
+          </Link>
+          <Link href="/seller/dashboard/products/new" className="btn-primary">
+            Add product
+          </Link>
+        </div>
       </div>
 
       {items.length === 0 ? (
@@ -109,8 +114,11 @@ export default async function SellerProductsPage() {
                             {product.name}
                           </Link>
                           <span className="block text-xs text-ink-mute">/{product.slug}</span>
+                          {product.item_condition === 'used' && (
+                            <span className="badge mt-1 bg-gold-500 text-ink">Used item</span>
+                          )}
                           {product.selling_type === 'local_only' && (
-                            <span className="badge mt-1 bg-brand-50 text-brand-800">
+                            <span className="badge mt-1 ml-1 bg-brand-50 text-brand-800">
                               Local{product.local_city ? ` · ${product.local_city}` : ''}
                             </span>
                           )}

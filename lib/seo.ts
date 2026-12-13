@@ -236,7 +236,11 @@ export function productJsonLd({
       price: Number(product.price).toFixed(2),
       availability:
         product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-      itemCondition: 'https://schema.org/NewCondition',
+      // Used listings are marked as such so Google does not treat them as new stock.
+      itemCondition:
+        product.item_condition === 'used'
+          ? 'https://schema.org/UsedCondition'
+          : 'https://schema.org/NewCondition',
       seller: {
         '@type': 'Organization',
         name: seller.store_name,

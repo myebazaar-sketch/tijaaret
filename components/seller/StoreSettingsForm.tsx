@@ -11,7 +11,6 @@ import { BUCKETS, SELLER_BANNER_SPEC, SELLER_LOGO_SPEC, uploadImage, validateIma
 import {
   LOCAL_CITIES,
   SELLING_TYPE_OPTIONS,
-  needsLocalDetails,
 } from '@/lib/local';
 import type { Seller, SellingType } from '@/lib/types';
 
@@ -41,8 +40,6 @@ export function StoreSettingsForm({
   const [defaultLocalAddress, setDefaultLocalAddress] = useState(
     seller.default_local_address ?? '',
   );
-
-  const localDefaultsEnabled = needsLocalDetails(defaultSellingType);
 
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
@@ -94,8 +91,8 @@ export function StoreSettingsForm({
           gst,
           fssai,
           defaultSellingType,
-          defaultCity: localDefaultsEnabled ? defaultCity : '',
-          defaultLocalAddress: localDefaultsEnabled ? defaultLocalAddress : '',
+          defaultCity,
+          defaultLocalAddress,
         });
 
         if (!result.ok) {
@@ -282,7 +279,7 @@ export function StoreSettingsForm({
         <h2 className="text-base font-bold text-ink">Default selling preference</h2>
         <p className="mt-1 text-xs text-ink-mute">
           Applied automatically to every new product you add. You can still change it per
-          listing.
+          listing. The pickup address below is also required before you can sell a used item.
         </p>
 
         <fieldset className="mt-4 space-y-2">
@@ -320,17 +317,10 @@ export function StoreSettingsForm({
           })}
         </fieldset>
 
-        <div
-          className={`grid transition-all duration-300 ease-out ${
-            localDefaultsEnabled ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-          }`}
-          aria-hidden={!localDefaultsEnabled}
-        >
-          <div className="overflow-hidden">
-            <div className="mt-5 grid gap-4 border-t border-stone-200 pt-5 sm:grid-cols-2">
+        <div className="mt-5 grid gap-4 border-t border-stone-200 pt-5 sm:grid-cols-2">
               <div>
                 <label htmlFor="defaultCity" className="label">
-                  Default city
+                  Pickup city
                 </label>
                 <input
                   id="defaultCity"
@@ -339,7 +329,6 @@ export function StoreSettingsForm({
                   className="input"
                   list="tijaaret-settings-cities"
                   maxLength={60}
-                  disabled={!localDefaultsEnabled}
                 />
                 <datalist id="tijaaret-settings-cities">
                   {LOCAL_CITIES.map((city) => (
@@ -350,7 +339,7 @@ export function StoreSettingsForm({
 
               <div className="sm:col-span-2">
                 <label htmlFor="defaultLocalAddress" className="label">
-                  Default pickup address
+                  Pickup address
                 </label>
                 <textarea
                   id="defaultLocalAddress"
@@ -360,15 +349,12 @@ export function StoreSettingsForm({
                   className="input resize-y"
                   placeholder="Shop No, Street, Area, City"
                   maxLength={400}
-                  disabled={!localDefaultsEnabled}
                 />
                 <p className="mt-1 text-xs text-ink-mute">
-                  Pre-fills the pickup address on new listings. Buyers never see it in the public
-                  page source.
+                  Pre-fills the pickup address on new listings and is required for used items.
+                  Buyers never see it in the public page source.
                 </p>
               </div>
-            </div>
-          </div>
         </div>
       </section>
 

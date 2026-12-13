@@ -19,8 +19,9 @@ import { createSupabaseServerClient, type DbClient } from '@/lib/supabaseServer'
 import { env, isSupabaseConfigured } from '@/lib/env';
 import { getCurrentSeller, getCurrentUser } from '@/lib/auth/session';
 import { emailOrderStatus, emailOrderTracking } from '@/lib/email/order-emails';
-import { getAttributeFields } from '@/lib/catalog';
+import { categoryAllowsUsedItems, getAttributeFields } from '@/lib/catalog';
 import { needsLocalDetails } from '@/lib/local';
+import { sellerHasListingAddress } from '@/lib/used';
 import { SELLER_TRANSITIONS } from '@/lib/order-flow';
 import { plainTextFromHtml, sanitizeProductHtml } from '@/lib/rich-text';
 import { slugify } from '@/lib/utils';
@@ -99,6 +100,7 @@ function firstIssue(error: z.ZodError): { message: string; fieldErrors: Record<s
 function revalidateProductSurfaces(): void {
   revalidatePath('/');
   revalidatePath('/search');
+  revalidatePath('/used');
   revalidatePath('/category/[slug]', 'page');
   revalidatePath('/city/[city]', 'page');
   revalidatePath('/seller/[store_slug]', 'page');
@@ -113,12 +115,26 @@ function missingPreparationColumn(error: { code?: string; message?: string } | n
   return Boolean(error?.code === '42703' && /preparation_days/i.test(error.message ?? ''));
 }
 
-/** Same payload without the optional preparation-time column. */
-function withoutPreparationDays<T extends { preparation_days?: number | null }>(
-  payload: T,
-): Omit<T, 'preparation_days'> {
-  const { preparation_days: _ignored, ...rest } = payload;
-  return rest;
+/** True when the write failed only because supabase/used-items.sql is not applied. */
+function missingUsedColumns(error: { code?: string; message?: string } | null): boolean {
+  return Boolean(error?.code === '42703' && /(item_condition|condition_note)/i.test(error.message ?? ''));
+}
+
+const USED_ITEMS_NOT_ENABLED =
+  'Used listings are not enabled on this database yet. Apply supabase/used-items.sql and try again.';
+
+/** Copy of the payload with optional columns removed for the retry path. */
+function withoutOptionalColumns(
+  payload: Record<string, unknown>,
+  drop: { preparation: boolean; used: boolean },
+): Record<string, unknown> {
+  const clone = { ...payload };
+  if (drop.preparation) delete clone.preparation_days;
+  if (drop.used) {
+    delete clone.item_condition;
+    delete clone.condition_note;
+  }
+  return clone;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -257,14 +273,16 @@ export async function updateStoreSettings(
 
   const data = parsed.data;
   const db = await createSupabaseServerClient();
-  const localDefaults =
-    data.defaultSellingType === 'all_india'
-      ? { default_selling_type: 'all_india' as const, default_city: null, default_local_address: null }
-      : {
-          default_selling_type: data.defaultSellingType,
-          default_city: data.defaultCity || null,
-          default_local_address: data.defaultLocalAddress || null,
-        };
+  /*
+   * The pickup address is kept even when the default selling type is
+   * "All India": used items are pickup-only and refuse to publish without a
+   * stored address, so wiping it here would silently block that feature.
+   */
+  const localDefaults = {
+    default_selling_type: data.defaultSellingType,
+    default_city: data.defaultCity || null,
+    default_local_address: data.defaultLocalAddress || null,
+  };
 
   const { error } = await db
     .from('sellers')
@@ -404,6 +422,14 @@ const productSchema = z.object({
       .nullable(),
   ),
   showAddressPublicly: z.boolean().optional().default(false),
+  // ------------------------------ Used items ------------------------------
+  itemCondition: z.enum(['new', 'used']).optional().default('new'),
+  conditionNote: z
+    .string()
+    .trim()
+    .max(500, 'Keep the condition details under 500 characters.')
+    .optional()
+    .default(''),
   id: z.string().uuid().optional(),
 }).superRefine((data, ctx) => {
   if (data.videoUrl && !parseYouTubeId(data.videoUrl)) {
@@ -412,6 +438,32 @@ const productSchema = z.object({
       path: ['videoUrl'],
       message: 'Paste a valid YouTube video or Shorts link.',
     });
+  }
+
+  /*
+   * Used items are always local pickup. Only the contact details matter:
+   * the buyer collects in person, so delivery type / radius are defaulted by
+   * the server instead of being asked twice.
+   */
+  if (data.itemCondition === 'used') {
+    if (!data.localCity) {
+      ctx.addIssue({ code: 'custom', path: ['localCity'], message: 'Enter the city the item is in.' });
+    }
+    if (!data.localAddress) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['localAddress'],
+        message: 'Add the address where the buyer can see and collect the item.',
+      });
+    }
+    if (!/^[+]?[0-9\s-]{8,15}$/.test(data.localPhone)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['localPhone'],
+        message: 'Enter a phone number buyers can call.',
+      });
+    }
+    return;
   }
 
   // "All India" means no local rules at all: the extra fields are ignored.
@@ -460,6 +512,21 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
 
   const data = parsed.data;
   const db = await createSupabaseServerClient();
+  const isUsed = data.itemCondition === 'used';
+
+  /*
+   * A used item has no shipping fallback: the seller must have a store pickup
+   * address on file before they can publish one. The dashboard blocks this
+   * earlier with a link to Store Settings; this is the authoritative check.
+   */
+  if (isUsed && !sellerHasListingAddress(seller)) {
+    return {
+      ok: false,
+      error:
+        'Add your store pickup address in Store Settings before listing a used item.',
+      fieldErrors: { localAddress: 'Save your store address first (Store Settings → Pickup address).' },
+    };
+  }
 
   // Empty attribute values are dropped instead of stored as "".
   const attributes = Object.fromEntries(
@@ -473,13 +540,24 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
    */
   const { data: categoryRow } = await db
     .from('categories')
-    .select('slug')
+    .select('slug, name')
     .eq('id', data.categoryId)
     .maybeSingle();
 
-  const specificationFields = getAttributeFields(
-    (categoryRow as { slug?: string } | null)?.slug,
-  );
+  const category = categoryRow as { slug?: string; name?: string } | null;
+
+  // Food, medicine and health-care products can never be sold second-hand.
+  if (isUsed && !categoryAllowsUsedItems(category?.slug, category?.name)) {
+    return {
+      ok: false,
+      error: 'Food, medicine and health-care items cannot be listed as used.',
+      fieldErrors: {
+        categoryId: 'Choose another category — this one is not allowed for used items.',
+      },
+    };
+  }
+
+  const specificationFields = getAttributeFields(category?.slug);
   const missingSpec = specificationFields.find(
     (field) => field.required && !(attributes[field.key] ?? '').trim(),
   );
@@ -501,7 +579,8 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     category_id: data.categoryId,
     price: data.price,
     mrp: data.mrp,
-    stock: data.stock,
+    // A used item is a single piece unless the seller says otherwise.
+    stock: isUsed ? Math.max(1, data.stock) : data.stock,
     short_description: data.shortDescription || null,
     description: hasDescription ? safeDescription : null,
     focus_keyword: data.focusKeyword || null,
@@ -520,27 +599,41 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     delivery_charge: data.deliveryCharge,
     // Optional dispatch expectation shown next to the price.
     preparation_days: data.preparationDays,
+    // Second-hand marker + the seller's condition notes (supabase/used-items.sql).
+    item_condition: data.itemCondition,
+    condition_note: isUsed ? data.conditionNote || null : null,
     // Global listings never carry local data — the form may have left stale
     // values behind when the seller switched the radio back.
-    ...(data.sellingType === 'all_india'
+    ...(isUsed
       ? {
-          selling_type: 'all_india' as const,
-          local_city: null,
-          local_address: null,
-          local_phone: null,
-          local_delivery_type: null,
-          local_radius: null,
-          show_address_publicly: false,
-        }
-      : {
-          selling_type: data.sellingType,
+          // Used items are always local pickup: no courier, no shipping price.
+          selling_type: 'local_only' as const,
           local_city: data.localCity,
           local_address: data.localAddress,
           local_phone: data.localPhone,
-          local_delivery_type: data.localDeliveryType,
-          local_radius: data.localRadius,
-          show_address_publicly: data.showAddressPublicly,
-        }),
+          local_delivery_type: data.localDeliveryType ?? 'pickup_only',
+          local_radius: data.localRadius ?? 'city_only',
+          show_address_publicly: false,
+        }
+      : data.sellingType === 'all_india'
+        ? {
+            selling_type: 'all_india' as const,
+            local_city: null,
+            local_address: null,
+            local_phone: null,
+            local_delivery_type: null,
+            local_radius: null,
+            show_address_publicly: false,
+          }
+        : {
+            selling_type: data.sellingType,
+            local_city: data.localCity,
+            local_address: data.localAddress,
+            local_phone: data.localPhone,
+            local_delivery_type: data.localDeliveryType,
+            local_radius: data.localRadius,
+            show_address_publicly: data.showAddressPublicly,
+          }),
   };
 
   if (data.id) {
@@ -582,11 +675,20 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
       .eq('id', data.id)
       .eq('seller_id', seller.id);
 
-    // Pending migration: keep the listing editable without the new column.
-    if (missingPreparationColumn(error)) {
+    // Pending migration: keep the listing editable without the newer columns.
+    if (missingPreparationColumn(error) || missingUsedColumns(error)) {
+      if (isUsed && missingUsedColumns(error)) {
+        return { ok: false, error: USED_ITEMS_NOT_ENABLED };
+      }
       ({ error } = await db
         .from('products')
-        .update({ ...withoutPreparationDays(payload), slug: nextSlug })
+        .update({
+          ...withoutOptionalColumns(payload, {
+            preparation: missingPreparationColumn(error),
+            used: missingUsedColumns(error),
+          }),
+          slug: nextSlug,
+        })
         .eq('id', data.id)
         .eq('seller_id', seller.id));
     }
@@ -638,10 +740,20 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult<{ i
     .single();
 
   // Pending migration: the listing is still published, just without the field.
-  if (missingPreparationColumn(insertResult.error)) {
+  if (missingPreparationColumn(insertResult.error) || missingUsedColumns(insertResult.error)) {
+    if (isUsed && missingUsedColumns(insertResult.error)) {
+      return { ok: false, error: USED_ITEMS_NOT_ENABLED };
+    }
     insertResult = await db
       .from('products')
-      .insert({ ...withoutPreparationDays(payload), slug, seller_id: seller.id })
+      .insert({
+        ...withoutOptionalColumns(payload, {
+          preparation: missingPreparationColumn(insertResult.error),
+          used: missingUsedColumns(insertResult.error),
+        }),
+        slug,
+        seller_id: seller.id,
+      })
       .select('id')
       .single();
   }

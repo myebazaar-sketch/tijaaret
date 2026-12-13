@@ -4,6 +4,7 @@ import { PRIMARY_CATEGORIES } from '@/lib/navigation';
 import { BrandLogo } from '@/components/site/BrandLogo';
 
 const QUICK_LINKS = [
+  { label: 'Used Items', href: '/used' },
   { label: 'Become a Seller', href: '/become-a-seller' },
   { label: 'Login', href: '/login' },
   { label: 'Cart', href: '/cart' },

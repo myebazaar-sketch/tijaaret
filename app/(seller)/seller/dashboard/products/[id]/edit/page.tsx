@@ -5,6 +5,7 @@ import { requireSeller } from '@/lib/auth/session';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { getSellerProductById } from '@/lib/queries/products';
 import { listCategories } from '@/lib/queries/categories';
+import { sellerHasListingAddress } from '@/lib/used';
 import { noIndexMetadata } from '@/lib/seo';
 import { ProductForm } from '@/components/seller/ProductForm';
 
@@ -56,6 +57,7 @@ export default async function EditProductPage({ params }: PageProps) {
         userId={user.id}
         storeName={seller.store_name}
         product={product}
+        storeHasAddress={sellerHasListingAddress(seller)}
         defaults={{
           sellingType: seller.default_selling_type ?? 'all_india',
           city: seller.default_city ?? seller.city ?? '',

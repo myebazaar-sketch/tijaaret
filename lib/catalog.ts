@@ -342,6 +342,53 @@ export function isFoodCategory(slug: string | null | undefined): boolean {
   return (FOOD_CATEGORY_SLUGS as readonly string[]).includes(slug);
 }
 
+/* -------------------------------------------------------------------------- */
+/*  Used items                                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Categories that can never hold a second-hand listing.
+ *
+ * Anything edible, drinkable, medical or health-care related is excluded for
+ * safety — a used marketplace may not resell food, medicine or supplements.
+ * The list is matched by slug first; a name check catches categories added
+ * later without touching this file.
+ */
+export const USED_BLOCKED_CATEGORY_SLUGS = [
+  'grocery-staples',
+  'halal-foods',
+  'dates-dry-fruits',
+  'honey-wellness',
+  'health-wellness',
+  'beauty-personal-care', // opened/used cosmetics cannot be resold safely
+  'pets-and-accessories', // pet food & medicine live here
+] as const;
+
+/** Name fragments that always mean "not allowed as a used item". */
+const USED_BLOCKED_NAME_PATTERN =
+  /(food|grocer|snack|spice|dry\s*fruit|honey|medicine|medical|pharma|supplement|ayurved|nutrition|health|cosmetic|skincare)/i;
+
+/**
+ * True when a category may hold a pre-owned listing.
+ *
+ * `name` is optional but recommended: a brand-new category called "Home
+ * Remedies" would otherwise slip through as allowed.
+ */
+export function categoryAllowsUsedItems(
+  slug: string | null | undefined,
+  name?: string | null,
+): boolean {
+  if (!slug) return true;
+  if ((USED_BLOCKED_CATEGORY_SLUGS as readonly string[]).includes(slug)) return false;
+  if (name && USED_BLOCKED_NAME_PATTERN.test(name)) return false;
+  return true;
+}
+
+/** Buyer-facing label for a used item's condition details field. */
+export const CONDITION_NOTE_PLACEHOLDER =
+  'e.g. 1 year old, light scratches on the back, all accessories included';
+
+
 export const VEG_LABELS: Record<VegStatus, string> = {
   veg: 'Veg',
   non_veg: 'Non-Veg',

@@ -15,9 +15,16 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import Link from 'next/link';
 import { checkProductSlug, saveProduct } from '@/lib/actions/seller';
 import { BUCKETS, MAX_PRODUCT_IMAGES, uploadImages, validateImageFile } from '@/lib/storage';
-import { discountFromPrices, getAttributeFields, isFoodCategory } from '@/lib/catalog';
+import {
+  CONDITION_NOTE_PLACEHOLDER,
+  categoryAllowsUsedItems,
+  discountFromPrices,
+  getAttributeFields,
+  isFoodCategory,
+} from '@/lib/catalog';
 import {
   DELIVERY_TYPE_OPTIONS,
   LOCAL_CITIES,
@@ -32,6 +39,7 @@ import { ProductSeoSection } from '@/components/seller/ProductSeoSection';
 import { SeoScoreCard } from '@/components/seller/SeoScoreCard';
 import type {
   CategorySummary,
+  ItemCondition,
   LocalDeliveryType,
   LocalRadius,
   ProductWithRelations,
@@ -61,6 +69,8 @@ export function ProductForm({
   categories,
   product,
   defaults,
+  initialCondition = 'new',
+  storeHasAddress = true,
 }: {
   userId: string;
   storeName: string;
@@ -68,6 +78,10 @@ export function ProductForm({
   product?: ProductWithRelations | null;
   /** Pre-fills "where do you want to sell this product?" from store settings. */
   defaults?: SellingDefaults;
+  /** 'used' when opened from the used-item dashboard route. */
+  initialCondition?: ItemCondition;
+  /** False = the store has no pickup address yet, so used listings are blocked. */
+  storeHasAddress?: boolean;
 }) {
   const router = useRouter();
   const isEdit = Boolean(product);
@@ -77,12 +91,20 @@ export function ProductForm({
   const [slugTouched, setSlugTouched] = useState(Boolean(product));
   const [slugError, setSlugError] = useState<string | undefined>();
   const [slugChecking, setSlugChecking] = useState(false);
+  // New product or pre-owned? Used listings live on /used and skip the cart.
+  const [itemCondition, setItemCondition] = useState<ItemCondition>(
+    product?.item_condition ?? initialCondition,
+  );
+  const [conditionNote, setConditionNote] = useState(product?.condition_note ?? '');
+  const isUsed = itemCondition === 'used';
   const [categoryId, setCategoryId] = useState(
     product?.category_id ?? categories[0]?.id ?? '',
   );
   const [price, setPrice] = useState(product ? String(product.price) : '');
   const [mrp, setMrp] = useState(product?.mrp ? String(product.mrp) : '');
-  const [stock, setStock] = useState(product ? String(product.stock) : '0');
+  const [stock, setStock] = useState(
+    product ? String(product.stock) : initialCondition === 'used' ? '1' : '0',
+  );
   const [shortDescription, setShortDescription] = useState(product?.short_description ?? '');
   const [description, setDescription] = useState(product?.description ?? '');
   const [attributes, setAttributes] = useState<Record<string, string>>(
@@ -141,15 +163,36 @@ export function ProductForm({
     product ? !product.show_address_publicly : true,
   );
 
-  const localEnabled = needsLocalDetails(sellingType);
+  const localEnabled = isUsed || needsLocalDetails(sellingType);
 
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pending, startTransition] = useTransition();
 
+  // Food / medicine / health-care shelves can never hold a used item.
+  const allowedCategories = useMemo(
+    () =>
+      isUsed
+        ? categories.filter((item) => categoryAllowsUsedItems(item.slug, item.name))
+        : categories,
+    [categories, isUsed],
+  );
+  const hiddenCategoryCount = categories.length - allowedCategories.length;
+
   const category = categories.find((item) => item.id === categoryId) ?? null;
   const attributeFields = useMemo(() => getAttributeFields(category?.slug), [category?.slug]);
-  const food = isFoodCategory(category?.slug);
+  const food = !isUsed && isFoodCategory(category?.slug);
+
+  // When the seller switches to "Used", move off a blocked category (e.g. a
+  // food shelf they had selected) and make sure there is always a valid one.
+  useEffect(() => {
+    if (!isUsed) return;
+    const allowed = allowedCategories.some((item) => item.id === categoryId);
+    if (!allowed) {
+      setCategoryId(allowedCategories[0]?.id ?? '');
+      setAttributes({});
+    }
+  }, [isUsed, allowedCategories, categoryId]);
 
   // Weight/size from the category specs is used in the auto SEO title.
   const weight = useMemo(() => {
@@ -278,6 +321,14 @@ export function ProductForm({
     setError(null);
     setFieldErrors({});
 
+    if (isUsed && !storeHasAddress) {
+      setError('Add your store pickup address in Store Settings before listing a used item.');
+      return;
+    }
+    if (isUsed && (!localCity.trim() || !localAddress.trim() || !localPhone.trim())) {
+      setError('Add the pickup city, address and phone number for this used item.');
+      return;
+    }
     if (slugError) {
       setError(slugError);
       return;
@@ -329,18 +380,21 @@ export function ProductForm({
           attributes: cleanAttributes,
           isHalal: food ? isHalal : false,
           isVeg: food ? isVeg : 'na',
-          isAlcoholFree,
-          certificationNote,
+          isAlcoholFree: isUsed ? false : isAlcoholFree,
+          certificationNote: isUsed ? '' : certificationNote,
           isActive,
-          sellingType,
+          sellingType: isUsed ? 'local_only' : sellingType,
           localCity: localEnabled ? localCity : '',
           localAddress: localEnabled ? localAddress : '',
           localPhone: localEnabled ? localPhone : '',
-          localDeliveryType: localEnabled ? localDeliveryType || null : null,
-          localRadius: localEnabled ? localRadius || null : null,
-          deliveryCharge: Number(deliveryCharge) || 0,
-          preparationDays: preparationDays.trim() === '' ? null : Number(preparationDays),
-          showAddressPublicly: localEnabled ? !hideAddressUntilOrder : false,
+          localDeliveryType: isUsed ? 'pickup_only' : localEnabled ? localDeliveryType || null : null,
+          localRadius: isUsed ? 'city_only' : localEnabled ? localRadius || null : null,
+          deliveryCharge: isUsed ? 0 : Number(deliveryCharge) || 0,
+          preparationDays:
+            isUsed || preparationDays.trim() === '' ? null : Number(preparationDays),
+          showAddressPublicly: isUsed ? false : localEnabled ? !hideAddressUntilOrder : false,
+          itemCondition,
+          conditionNote: isUsed ? conditionNote : '',
         });
 
         if (!result.ok) {
@@ -368,19 +422,83 @@ export function ProductForm({
     <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" noValidate>
       {/* ------------------------------- Main ---------------------------------- */}
       <div className="space-y-6">
+        {/* ---------------------------- Listing type -------------------------- */}
+        <section className="card p-6">
+          <h2 className="text-base font-bold text-ink">What are you listing?</h2>
+          <p className="mt-1 text-xs text-ink-mute">
+            Used items go to the separate <span className="font-semibold">Used items</span>{' '}
+            marketplace. They are pickup-only, show your city, and have a comment thread instead of
+            a cart.
+          </p>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                { value: 'new', label: 'New product', hint: 'Regular catalogue listing' },
+                { value: 'used', label: 'Used item', hint: 'Second-hand, local pickup' },
+              ] as { value: ItemCondition; label: string; hint: string }[]
+            ).map((option) => {
+              const active = itemCondition === option.value;
+              const disabled = option.value === 'used' && !storeHasAddress;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    setItemCondition(option.value);
+                    if (option.value === 'used') {
+                      setSellingType('local_only');
+                      if (!stock || Number(stock) < 1) setStock('1');
+                    }
+                  }}
+                  aria-pressed={active}
+                  className={`rounded-xl border px-4 py-3 text-left transition-colors ${
+                    active
+                      ? 'border-brand-600 bg-brand-50'
+                      : 'border-stone-300 bg-white hover:border-brand-300'
+                  } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
+                >
+                  <span className="block text-sm font-semibold text-ink">{option.label}</span>
+                  <span className="mt-0.5 block text-xs text-ink-mute">
+                    {disabled ? 'Add your store pickup address first' : option.hint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {!storeHasAddress && (
+            <p className="mt-3 rounded-lg bg-gold-50 px-3 py-2 text-xs text-gold-800">
+              Used listings need a pickup address on file.{' '}
+              <Link href="/seller/dashboard/settings" className="font-semibold underline">
+                Add it in Store Settings
+              </Link>{' '}
+              to unlock this option.
+            </p>
+          )}
+
+          {isUsed && (
+            <p className="mt-3 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs leading-relaxed text-brand-800">
+              Food, medicine and health-care products cannot be sold as used. Buyers collect the
+              item in person — there is no shipping and no online payment.
+            </p>
+          )}
+        </section>
+
         <section className="card p-6">
           <h2 className="text-base font-bold text-ink">Basics</h2>
           <div className="mt-4 space-y-4">
             <div>
               <label htmlFor="name" className="label">
-                Product name
+                {isUsed ? 'Item name' : 'Product name'}
               </label>
               <input
                 id="name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 className="input"
-                placeholder="e.g. Oud Attar 12ml"
+                placeholder={isUsed ? 'e.g. Wooden study table, 3 years old' : 'e.g. Oud Attar 12ml'}
                 maxLength={140}
                 required
               />
@@ -404,14 +522,42 @@ export function ProductForm({
                 <option value="" disabled>
                   Choose a category
                 </option>
-                {categories.map((item) => (
+                {allowedCategories.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
                   </option>
                 ))}
               </select>
+              {isUsed && hiddenCategoryCount > 0 && (
+                <p className="mt-1 text-xs text-ink-mute">
+                  {hiddenCategoryCount} food, medicine and health-care{' '}
+                  {hiddenCategoryCount === 1 ? 'category is' : 'categories are'} hidden for used
+                  items.
+                </p>
+              )}
               {err('categoryId')}
             </div>
+
+            {isUsed && (
+              <div>
+                <label htmlFor="conditionNote" className="label">
+                  Condition details
+                </label>
+                <textarea
+                  id="conditionNote"
+                  value={conditionNote}
+                  onChange={(event) => setConditionNote(event.target.value)}
+                  rows={3}
+                  maxLength={500}
+                  className="input resize-y"
+                  placeholder={CONDITION_NOTE_PLACEHOLDER}
+                />
+                <p className="mt-1 text-xs text-ink-mute">
+                  Honest details build trust — age, wear, what is included. Shown on the listing.
+                </p>
+                {err('conditionNote')}
+              </div>
+            )}
 
             <div>
               <label htmlFor="shortDescription" className="label">
@@ -667,8 +813,9 @@ export function ProductForm({
         </section>
 
         {/* -------------------------- Trust markers --------------------------- */}
-        <section className="card p-6">
-          <h2 className="text-base font-bold text-ink">Trust details</h2>
+        {!isUsed && (
+          <section className="card p-6">
+            <h2 className="text-base font-bold text-ink">Trust details</h2>
           <p className="mt-1 text-xs text-ink-mute">
             Only declare what is true for this product. Buyers see exactly what you tick here.
           </p>
@@ -747,19 +894,25 @@ export function ProductForm({
               </p>
             </div>
           </div>
-        </section>
+          </section>
+        )}
 
         {/* ---------------------- Local selling control ----------------------- */}
         <section className="card p-6">
           <h2 className="text-base font-bold text-ink">
-            Where do you want to sell this product?
+            {isUsed
+              ? 'Where can buyers collect this item?'
+              : 'Where do you want to sell this product?'}
           </h2>
           <p className="mt-1 text-xs text-ink-mute">
-            Choose All India for doorstep shipping, or a local option to meet buyers in your own
-            city — pickup from your shop, or delivery you handle yourself.
+            {isUsed
+              ? 'Used items are pickup only. Your city appears in the Used items filters; the exact address and phone are shared with signed-in buyers after they ask.'
+              : 'Choose All India for doorstep shipping, or a local option to meet buyers in your own city — pickup from your shop, or delivery you handle yourself.'}
           </p>
 
-          <fieldset className="mt-4 space-y-2">
+          {!isUsed && (
+            <>
+              <fieldset className="mt-4 space-y-2">
             <legend className="sr-only">Selling area</legend>
             {SELLING_TYPE_OPTIONS.map((option) => {
               const active = sellingType === option.value;
@@ -794,6 +947,8 @@ export function ProductForm({
             })}
           </fieldset>
           {err('sellingType')}
+            </>
+          )}
 
           {/* Smooth show/hide: the grid row collapses to 0fr when All India. */}
           <div
@@ -806,7 +961,7 @@ export function ProductForm({
               <div className="mt-5 grid gap-4 border-t border-stone-200 pt-5 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                   <label htmlFor="localAddress" className="label">
-                    Local Pickup Address
+                    {isUsed ? 'Pickup address' : 'Local Pickup Address'}
                   </label>
                   <textarea
                     id="localAddress"
@@ -827,7 +982,7 @@ export function ProductForm({
 
                 <div>
                   <label htmlFor="localPhone" className="label">
-                    Local Phone Number
+                    {isUsed ? 'Contact phone number' : 'Local Phone Number'}
                   </label>
                   <input
                     id="localPhone"
@@ -867,69 +1022,80 @@ export function ProductForm({
                   {err('localCity')}
                 </div>
 
-                <div>
-                  <label htmlFor="localDeliveryType" className="label">
-                    Local Delivery Type
-                  </label>
-                  <select
-                    id="localDeliveryType"
-                    value={localDeliveryType}
-                    onChange={(event) =>
-                      setLocalDeliveryType(event.target.value as LocalDeliveryType | '')
-                    }
-                    className="input"
-                    disabled={!localEnabled}
-                  >
-                    <option value="">Select…</option>
-                    {DELIVERY_TYPE_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  {err('localDeliveryType')}
-                </div>
+                {!isUsed && (
+                  <>
+                    <div>
+                      <label htmlFor="localDeliveryType" className="label">
+                        Local Delivery Type
+                      </label>
+                      <select
+                        id="localDeliveryType"
+                        value={localDeliveryType}
+                        onChange={(event) =>
+                          setLocalDeliveryType(event.target.value as LocalDeliveryType | '')
+                        }
+                        className="input"
+                        disabled={!localEnabled}
+                      >
+                        <option value="">Select…</option>
+                        {DELIVERY_TYPE_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      {err('localDeliveryType')}
+                    </div>
 
-                <div>
-                  <label htmlFor="localRadius" className="label">
-                    Delivery Radius
-                  </label>
-                  <select
-                    id="localRadius"
-                    value={localRadius}
-                    onChange={(event) => setLocalRadius(event.target.value as LocalRadius | '')}
-                    className="input"
-                    disabled={!localEnabled}
-                  >
-                    <option value="">Select…</option>
-                    {RADIUS_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  {err('localRadius')}
-                </div>
+                    <div>
+                      <label htmlFor="localRadius" className="label">
+                        Delivery Radius
+                      </label>
+                      <select
+                        id="localRadius"
+                        value={localRadius}
+                        onChange={(event) => setLocalRadius(event.target.value as LocalRadius | '')}
+                        className="input"
+                        disabled={!localEnabled}
+                      >
+                        <option value="">Select…</option>
+                        {RADIUS_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      {err('localRadius')}
+                    </div>
+                  </>
+                )}
 
-                <div className="sm:col-span-2">
-                  <label className="flex items-start gap-2 text-sm text-ink">
-                    <input
-                      type="checkbox"
-                      checked={hideAddressUntilOrder}
-                      onChange={(event) => setHideAddressUntilOrder(event.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-stone-300 text-brand-600"
-                      disabled={!localEnabled}
-                    />
-                    <span>
-                      Show only my city publicly. Hide full address until order is placed.
-                      <span className="mt-0.5 block text-xs text-ink-mute">
-                        {hideAddressUntilOrder
-                          ? 'Shoppers see your city. The exact pickup point is shared with signed-in buyers.'
-                          : 'Your full pickup address can be shown to any shopper who asks for pickup details.'}
+                {isUsed ? (
+                  <p className="sm:col-span-2 rounded-lg bg-stone-50 px-3 py-2 text-xs text-ink-mute">
+                    Your city is public on the Used items page. The exact address and phone are
+                    only shared with signed-in buyers who ask for them.
+                  </p>
+                ) : (
+                  <div className="sm:col-span-2">
+                    <label className="flex items-start gap-2 text-sm text-ink">
+                      <input
+                        type="checkbox"
+                        checked={hideAddressUntilOrder}
+                        onChange={(event) => setHideAddressUntilOrder(event.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-stone-300 text-brand-600"
+                        disabled={!localEnabled}
+                      />
+                      <span>
+                        Show only my city publicly. Hide full address until order is placed.
+                        <span className="mt-0.5 block text-xs text-ink-mute">
+                          {hideAddressUntilOrder
+                            ? 'Shoppers see your city. The exact pickup point is shared with signed-in buyers.'
+                            : 'Your full pickup address can be shown to any shopper who asks for pickup details.'}
+                        </span>
                       </span>
-                    </span>
-                  </label>
-                </div>
+                    </label>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -985,74 +1151,84 @@ export function ProductForm({
               )}
             </div>
 
-            <div>
-              <label htmlFor="deliveryCharge" className="label">
-                Delivery charge (₹)
-              </label>
-              <input
-                id="deliveryCharge"
-                type="number"
-                min={0}
-                step="1"
-                inputMode="numeric"
-                value={deliveryCharge}
-                onChange={(event) => setDeliveryCharge(event.target.value)}
-                className="input"
-                placeholder="0"
-              />
-              <p className="mt-1 text-xs text-ink-mute">
-                {Number(deliveryCharge) > 0
-                  ? localEnabled
-                    ? `Buyers in ${localCity || 'your city'} pay ${formatPrice(Number(deliveryCharge))} for seller delivery. Pickup from your shop is always free.`
-                    : `Buyers pay ${formatPrice(Number(deliveryCharge))} to ship this product. Charged once per product, not per unit.`
-                  : localEnabled
-                    ? 'Free seller delivery in your city. Pickup from your shop is always free.'
-                    : 'Free shipping on this product.'}
-              </p>
-              {err('deliveryCharge')}
-            </div>
+            {!isUsed && (
+              <>
+                <div>
+                  <label htmlFor="deliveryCharge" className="label">
+                    Delivery charge (₹)
+                  </label>
+                  <input
+                    id="deliveryCharge"
+                    type="number"
+                    min={0}
+                    step="1"
+                    inputMode="numeric"
+                    value={deliveryCharge}
+                    onChange={(event) => setDeliveryCharge(event.target.value)}
+                    className="input"
+                    placeholder="0"
+                  />
+                  <p className="mt-1 text-xs text-ink-mute">
+                    {Number(deliveryCharge) > 0
+                      ? localEnabled
+                        ? `Buyers in ${localCity || 'your city'} pay ${formatPrice(Number(deliveryCharge))} for seller delivery. Pickup from your shop is always free.`
+                        : `Buyers pay ${formatPrice(Number(deliveryCharge))} to ship this product. Charged once per product, not per unit.`
+                      : localEnabled
+                        ? 'Free seller delivery in your city. Pickup from your shop is always free.'
+                        : 'Free shipping on this product.'}
+                  </p>
+                  {err('deliveryCharge')}
+                </div>
 
-            <div>
-              <label htmlFor="preparationDays" className="label">
-                Preparation time (optional)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="preparationDays"
-                  type="number"
-                  min={0}
-                  max={60}
-                  step={1}
-                  inputMode="numeric"
-                  value={preparationDays}
-                  onChange={(event) => setPreparationDays(event.target.value)}
-                  className="input w-24"
-                  placeholder="e.g. 3"
-                />
-                <span className="text-sm text-ink-soft">days</span>
-              </div>
-              <p className="mt-1 text-xs text-ink-mute">
-                {preparationLabel
-                  ? `Buyers will see “${preparationLabel}” next to the price. Use 0 only if you really dispatch the same day.`
-                  : 'How many days you need to pack the order before it is dispatched. Leave empty if you do not want to promise a time.'}
-              </p>
-              {err('preparationDays')}
-            </div>
+                <div>
+                  <label htmlFor="preparationDays" className="label">
+                    Preparation time (optional)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="preparationDays"
+                      type="number"
+                      min={0}
+                      max={60}
+                      step={1}
+                      inputMode="numeric"
+                      value={preparationDays}
+                      onChange={(event) => setPreparationDays(event.target.value)}
+                      className="input w-24"
+                      placeholder="e.g. 3"
+                    />
+                    <span className="text-sm text-ink-soft">days</span>
+                  </div>
+                  <p className="mt-1 text-xs text-ink-mute">
+                    {preparationLabel
+                      ? `Buyers will see “${preparationLabel}” next to the price. Use 0 only if you really dispatch the same day.`
+                      : 'How many days you need to pack the order before it is dispatched. Leave empty if you do not want to promise a time.'}
+                  </p>
+                  {err('preparationDays')}
+                </div>
+              </>
+            )}
 
             <div>
               <label htmlFor="stock" className="label">
-                Stock quantity
+                {isUsed ? 'Quantity available' : 'Stock quantity'}
               </label>
               <input
                 id="stock"
                 type="number"
-                min={0}
+                min={isUsed ? 1 : 0}
                 step={1}
                 value={stock}
                 onChange={(event) => setStock(event.target.value)}
                 className="input"
                 required
               />
+              {isUsed && (
+                <p className="mt-1 text-xs text-ink-mute">
+                  Most used items are a single piece. Keep it at 1 unless you have more identical
+                  units.
+                </p>
+              )}
               {err('stock')}
             </div>
 
@@ -1122,7 +1298,13 @@ export function ProductForm({
 
         <div className="flex flex-col gap-2">
           <button type="submit" disabled={pending} className="btn-primary w-full">
-            {pending ? 'Saving…' : isEdit ? 'Save changes' : 'Submit for approval'}
+            {pending
+              ? 'Saving…'
+              : isEdit
+                ? 'Save changes'
+                : isUsed
+                  ? 'Submit used item for approval'
+                  : 'Submit for approval'}
           </button>
           <button
             type="button"

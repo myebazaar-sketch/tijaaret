@@ -11,6 +11,7 @@ import { usePathname } from 'next/navigation';
 const NAV = [
   { href: '/seller/dashboard', label: 'Dashboard' },
   { href: '/seller/dashboard/products', label: 'My Products' },
+  { href: '/seller/dashboard/used', label: 'Used Items' },
   { href: '/seller/dashboard/products/new', label: 'Add Product' },
   { href: '/seller/dashboard/orders', label: 'Orders' },
   { href: '/seller/dashboard/settings', label: 'Store Settings' },
@@ -21,7 +22,10 @@ function isActive(pathname: string, href: string) {
   if (href === '/seller/dashboard') return pathname === href;
   // "products/new" must not also light up "products".
   if (href === '/seller/dashboard/products') {
-    return pathname === href || (pathname.startsWith(`${href}/`) && !pathname.endsWith('/new'));
+    return (
+      pathname === href ||
+      (pathname.startsWith(`${href}/`) && !pathname.endsWith('/new') && !pathname.includes('/used'))
+    );
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }

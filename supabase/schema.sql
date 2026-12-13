@@ -178,6 +178,13 @@ create table if not exists public.products (
                       constraint products_preparation_days_check
                       check (preparation_days is null
                              or (preparation_days >= 0 and preparation_days <= 60)),
+  -- Second-hand marketplace (supabase/used-items.sql).
+  --   'new'  = a regular product (default)
+  --   'used' = a pre-owned item: local pickup only, comments instead of cart
+  item_condition      text not null default 'new'
+                      constraint products_item_condition_check
+                      check (item_condition in ('new', 'used')),
+  condition_note      text,
   show_address_publicly boolean not null default false,
   approval_status     text not null default 'pending'
                       constraint products_approval_status_check
@@ -197,7 +204,22 @@ create table if not exists public.products (
   constraint products_tags_count
     check (tags is null or array_length(tags, 1) is null or array_length(tags, 1) <= 5),
   constraint products_video_url_length
-    check (video_url is null or char_length(video_url) <= 300)
+    check (video_url is null or char_length(video_url) <= 300),
+  constraint products_condition_note_length
+    check (condition_note is null or char_length(condition_note) <= 500)
+);
+
+-- Buyer questions on a used listing (the "comment section" on /product/[slug]).
+create table if not exists public.product_comments (
+  id          uuid primary key default gen_random_uuid(),
+  product_id  uuid not null references public.products (id) on delete cascade,
+  user_id     uuid not null references public.profiles (id) on delete cascade,
+  -- Snapshot of the author's display name so the thread stays readable.
+  author_name text not null,
+  body        text not null,
+  created_at  timestamptz not null default now(),
+  constraint product_comments_body_length
+    check (char_length(btrim(body)) between 1 and 1000)
 );
 
 -- Orders are per-seller (a multi-seller cart becomes several order rows).
@@ -404,7 +426,25 @@ alter table public.products
   add column if not exists seo_title          text,
   add column if not exists seo_description    text,
   add column if not exists tags               text[],
-  add column if not exists video_url          text;
+  add column if not exists video_url          text,
+  add column if not exists item_condition     text not null default 'new',
+  add column if not exists condition_note     text;
+
+do $$
+begin
+  alter table public.products
+    add constraint products_item_condition_check
+    check (item_condition in ('new', 'used'));
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.products
+    add constraint products_condition_note_length
+    check (condition_note is null or char_length(condition_note) <= 500);
+exception when duplicate_object then null;
+end $$;
 
 do $$
 begin
@@ -602,6 +642,16 @@ create index if not exists products_local_listing_idx
   where is_approved and is_active and selling_type in ('local_only', 'both');
 create index if not exists sellers_default_city_trgm_idx
   on public.sellers using gin (default_city gin_trgm_ops);
+
+-- Used items: the /used hub (newest first, optional city filter).
+create index if not exists products_used_listing_idx
+  on public.products (created_at desc)
+  where is_approved and is_active and item_condition = 'used';
+create index if not exists products_used_city_idx
+  on public.products (local_city, created_at desc)
+  where is_approved and is_active and item_condition = 'used';
+create index if not exists product_comments_product_idx
+  on public.product_comments (product_id, created_at);
 
 create index if not exists orders_buyer_id_idx  on public.orders (buyer_id);
 create index if not exists orders_seller_id_idx on public.orders (seller_id);
@@ -1129,6 +1179,24 @@ create policy addresses_delete_own
   on public.addresses for delete to authenticated
   using (user_id = auth.uid() or public.is_admin());
 
+-- --------------------------- product comments -----------------------------
+-- The comment thread on a used listing. Anyone can read; only signed-in users
+-- can post; authors and admins can delete.
+drop policy if exists product_comments_select_public on public.product_comments;
+create policy product_comments_select_public
+  on public.product_comments for select
+  using (true);
+
+drop policy if exists product_comments_insert_own on public.product_comments;
+create policy product_comments_insert_own
+  on public.product_comments for insert to authenticated
+  with check (user_id = auth.uid());
+
+drop policy if exists product_comments_delete_own_or_admin on public.product_comments;
+create policy product_comments_delete_own_or_admin
+  on public.product_comments for delete
+  using (user_id = auth.uid() or public.is_admin());
+
 -- ------------------------------- reviews ----------------------------------
 -- Publicly readable: APPROVED reviews only. Buyers see their own pending
 -- review; admins see everything.
@@ -1262,6 +1330,7 @@ grant select (
   selling_type, local_city, local_delivery_type, local_radius,
   delivery_charge, show_address_publicly,
   preparation_days,
+  item_condition, condition_note,
   focus_keyword, seo_title, seo_description, tags, video_url
 ) on table public.products to anon;
 
@@ -1338,13 +1407,15 @@ grant usage on schema public to anon, authenticated;
 -- list. Anon gets explicit column-level grants instead (section 8) so
 -- local_address, local_phone and default_local_address stay private. A
 -- table-wide grant here would override them.
-grant select on public.categories, public.reviews, public.banners, public.blog_posts
+grant select on public.categories, public.reviews, public.banners, public.blog_posts,
+  public.product_comments
   to anon;
 grant select, insert, update, delete
   on public.profiles, public.sellers, public.categories, public.products,
      public.orders, public.order_items, public.addresses, public.reviews,
      public.payouts, public.banners, public.blog_posts
   to authenticated;
+grant select, insert, delete on public.product_comments to authenticated;
 
 grant execute on function
   public.is_admin(), public.is_privileged(), public.is_service_request(),

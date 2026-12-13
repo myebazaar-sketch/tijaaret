@@ -170,6 +170,53 @@ async function attachAdminNotes(
 }
 
 /**
+ * Adds the optional `item_condition` / `condition_note` pair
+ * (supabase/used-items.sql).
+ *
+ * Like `preparation_days`, it is fetched in its own query so a deploy that
+ * lands before the migration keeps working: a missing column simply means
+ * every row is treated as a brand-new product.
+ */
+async function attachCondition(
+  db: DbClient,
+  rows: ProductWithRelations[],
+): Promise<ProductWithRelations[]> {
+  if (rows.length === 0) return rows;
+
+  const ids = [...new Set(rows.map((row) => row.id))];
+
+  const { data, error } = await db
+    .from('products')
+    .select('id, item_condition, condition_note')
+    .in('id', ids);
+
+  if (error || !data) {
+    return rows.map((row) => ({
+      ...row,
+      item_condition: row.item_condition ?? 'new',
+      condition_note: row.condition_note ?? null,
+    }));
+  }
+
+  const conditions = new Map<string, { condition: 'new' | 'used'; note: string | null }>();
+  for (const row of data as { id: string; item_condition: string; condition_note: string | null }[]) {
+    conditions.set(row.id, {
+      condition: row.item_condition === 'used' ? 'used' : 'new',
+      note: row.condition_note,
+    });
+  }
+
+  return rows.map((row) => {
+    const extra = conditions.get(row.id);
+    return {
+      ...row,
+      item_condition: extra?.condition ?? 'new',
+      condition_note: extra?.note ?? null,
+    };
+  });
+}
+
+/**
  * Everything a listing card or product page needs on top of the base row:
  * approved-review averages plus the optional preparation time.
  */
@@ -177,7 +224,26 @@ async function attachRatings(
   db: DbClient,
   rows: ProductWithRelations[],
 ): Promise<ProductWithRelations[]> {
-  return attachPreparationDays(db, await attachRatingAverages(db, rows));
+  return attachCondition(db, await attachPreparationDays(db, await attachRatingAverages(db, rows)));
+}
+
+interface QueryOutcome<T> {
+  data: T | null;
+  error: { code?: string; message?: string } | null;
+  count?: number | null;
+}
+
+/**
+ * Runs a catalogue query that hides used items, retrying without the filter
+ * when `products.item_condition` does not exist yet (migration not applied).
+ * That keeps every public page working on an older database.
+ */
+async function withoutUsedItems<T>(
+  run: (applyFilter: boolean) => PromiseLike<QueryOutcome<T>>,
+): Promise<QueryOutcome<T>> {
+  const first = await run(true);
+  if (first.error?.code === '42703') return run(false);
+  return first;
 }
 
 /** Columns for the seller's own rows (owner-only, includes the private fields). */
@@ -225,31 +291,34 @@ export async function listProducts({
   const db = getPublicClientOrNull();
   if (!db) return { items: [], total: 0 };
 
-  let query = db
-    .from('products')
-    .select(PRODUCT_WITH_RELATIONS, { count: 'exact' })
-    .eq('is_approved', true)
-    .eq('is_active', true);
+  const { data, error, count } = await withoutUsedItems((applyFilter) => {
+    let query = db
+      .from('products')
+      .select(PRODUCT_WITH_RELATIONS, { count: 'exact' })
+      .eq('is_approved', true)
+      .eq('is_active', true);
 
-  if (categoryId) query = query.eq('category_id', categoryId);
-  if (sellerId) query = query.eq('seller_id', sellerId);
+    if (applyFilter) query = query.eq('item_condition', 'new');
+    if (categoryId) query = query.eq('category_id', categoryId);
+    if (sellerId) query = query.eq('seller_id', sellerId);
 
-  if (localCity) {
-    const filter = cityOrFilter(localCity);
-    if (filter) {
-      query = query.eq('selling_type', 'local_only').or(filter);
+    if (localCity) {
+      const filter = cityOrFilter(localCity);
+      if (filter) {
+        query = query.eq('selling_type', 'local_only').or(filter);
+      }
     }
-  }
 
-  if (sort === 'price-asc') {
-    query = query.order('price', { ascending: true });
-  } else if (sort === 'price-desc') {
-    query = query.order('price', { ascending: false });
-  } else {
-    query = query.order('created_at', { ascending: false });
-  }
+    if (sort === 'price-asc') {
+      query = query.order('price', { ascending: true });
+    } else if (sort === 'price-desc') {
+      query = query.order('price', { ascending: false });
+    } else {
+      query = query.order('created_at', { ascending: false });
+    }
 
-  const { data, error, count } = await query.range(offset, offset + limit - 1);
+    return query.range(offset, offset + limit - 1);
+  });
 
   if (error) {
     console.error('[products.listProducts]', error.message);
@@ -290,17 +359,17 @@ export async function getProductBySlug(slug: string): Promise<ProductWithRelatio
       .maybeSingle();
 
     if (fallback.error || !fallback.data) return null;
-    const [fallbackRow] = await attachPreparationDays(db, [
+    const [fallbackRow] = await attachCondition(db, await attachPreparationDays(db, [
       withSeoDefaults(fallback.data as Record<string, unknown>),
-    ]);
+    ]));
     return fallbackRow ?? null;
   }
 
   const row = (data as unknown as ProductWithRelations | null) ?? null;
   if (!row) return null;
 
-  const [withPrep] = await attachPreparationDays(db, [row]);
-  return withPrep ?? null;
+  const [withExtras] = await attachCondition(db, await attachPreparationDays(db, [row]));
+  return withExtras ?? null;
 }
 
 export interface SearchProductsOptions {
@@ -327,21 +396,25 @@ export async function searchProducts(
     .slice(0, 80);
   if (!q) return [];
 
-  let query = db
-    .from('products')
-    .select(PRODUCT_WITH_RELATIONS)
-    .eq('is_approved', true)
-    .eq('is_active', true)
-    .or(`name.ilike.%${q}%,short_description.ilike.%${q}%,description.ilike.%${q}%`);
+  const { data, error } = await withoutUsedItems((applyFilter) => {
+    let query = db
+      .from('products')
+      .select(PRODUCT_WITH_RELATIONS)
+      .eq('is_approved', true)
+      .eq('is_active', true)
+      .or(`name.ilike.%${q}%,short_description.ilike.%${q}%,description.ilike.%${q}%`);
 
-  if (localCity) {
-    const filter = cityOrFilter(localCity);
-    if (filter) {
-      query = query.eq('selling_type', 'local_only').or(filter);
+    if (applyFilter) query = query.eq('item_condition', 'new');
+
+    if (localCity) {
+      const filter = cityOrFilter(localCity);
+      if (filter) {
+        query = query.eq('selling_type', 'local_only').or(filter);
+      }
     }
-  }
 
-  const { data, error } = await query.order('created_at', { ascending: false }).limit(limit);
+    return query.order('created_at', { ascending: false }).limit(limit);
+  });
 
   if (error) {
     console.error('[products.searchProducts]', error.message);
@@ -365,15 +438,18 @@ export async function listLocalProducts(
   const filter = cityOrFilter(city);
   if (!filter) return [];
 
-  const { data, error } = await db
-    .from('products')
-    .select(PRODUCT_WITH_RELATIONS)
-    .eq('is_approved', true)
-    .eq('is_active', true)
-    .eq('selling_type', 'local_only')
-    .or(filter)
-    .order('created_at', { ascending: false })
-    .limit(limit);
+  const { data, error } = await withoutUsedItems((applyFilter) => {
+    let query = db
+      .from('products')
+      .select(PRODUCT_WITH_RELATIONS)
+      .eq('is_approved', true)
+      .eq('is_active', true)
+      .eq('selling_type', 'local_only')
+      .or(filter);
+
+    if (applyFilter) query = query.eq('item_condition', 'new');
+    return query.order('created_at', { ascending: false }).limit(limit);
+  });
 
   if (error) {
     console.error('[products.listLocalProducts]', error.message);
@@ -419,15 +495,18 @@ export async function getRelatedProducts(
   const db = getPublicClientOrNull();
   if (!db || !categoryId) return [];
 
-  const { data, error } = await db
-    .from('products')
-    .select(PRODUCT_WITH_RELATIONS)
-    .eq('category_id', categoryId)
-    .eq('is_approved', true)
-    .eq('is_active', true)
-    .neq('id', excludeProductId)
-    .order('created_at', { ascending: false })
-    .limit(limit);
+  const { data, error } = await withoutUsedItems((applyFilter) => {
+    let query = db
+      .from('products')
+      .select(PRODUCT_WITH_RELATIONS)
+      .eq('category_id', categoryId)
+      .eq('is_approved', true)
+      .eq('is_active', true)
+      .neq('id', excludeProductId);
+
+    if (applyFilter) query = query.eq('item_condition', 'new');
+    return query.order('created_at', { ascending: false }).limit(limit);
+  });
 
   if (error) return [];
   return attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]);
@@ -520,6 +599,7 @@ export async function getProductSlugs(
 export async function listSellerProducts(
   db: DbClient,
   sellerId: string,
+  condition: 'new' | 'used' | null = null,
 ): Promise<{ items: ProductWithRelations[]; total: number }> {
   const { data, error, count } = await db
     .from('products')
@@ -532,13 +612,15 @@ export async function listSellerProducts(
     return { items: [], total: 0 };
   }
 
-  return {
-    items: await attachAdminNotes(
-      db,
-      await attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]),
-    ),
-    total: count ?? 0,
-  };
+  const items = await attachAdminNotes(
+    db,
+    await attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]),
+  );
+
+  if (!condition) return { items, total: count ?? 0 };
+
+  const filtered = items.filter((item) => item.item_condition === condition);
+  return { items: filtered, total: filtered.length };
 }
 
 /** Single product for the owner (any status), used by the edit screen. */
@@ -565,15 +647,158 @@ export async function getSellerProductById(
       .maybeSingle();
 
     if (fallback.error || !fallback.data) return null;
-    const [fallbackRow] = await attachAdminNotes(db, await attachPreparationDays(db, [
-      withSeoDefaults(fallback.data as Record<string, unknown>),
-    ]));
+    const [fallbackRow] = await attachAdminNotes(
+      db,
+      await attachCondition(
+        db,
+        await attachPreparationDays(db, [withSeoDefaults(fallback.data as Record<string, unknown>)]),
+      ),
+    );
     return fallbackRow ?? null;
   }
 
   const row = (data as unknown as ProductWithRelations | null) ?? null;
   if (!row) return null;
 
-  const [withExtras] = await attachAdminNotes(db, await attachPreparationDays(db, [row]));
+  const [withExtras] = await attachAdminNotes(
+    db,
+    await attachCondition(db, await attachPreparationDays(db, [row])),
+  );
   return withExtras ?? null;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Used items (/used)                                                        */
+/* -------------------------------------------------------------------------- */
+
+export interface ListUsedItemsOptions {
+  categoryId?: string | null;
+  sellerId?: string | null;
+  /** City name from the left-hand filter (ILIKE, aliases handled). */
+  city?: string | null;
+  /** Free-text search across name / short description / description. */
+  q?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListUsedItemsResult {
+  items: ProductWithRelations[];
+  total: number;
+}
+
+/**
+ * The /used hub: approved, active, second-hand listings only, newest first.
+ * Returns an empty page (not an error) before supabase/used-items.sql is
+ * applied — 42703 means the column is missing.
+ */
+export async function listUsedItems({
+  categoryId = null,
+  sellerId = null,
+  city = null,
+  q = null,
+  limit = 24,
+  offset = 0,
+}: ListUsedItemsOptions = {}): Promise<ListUsedItemsResult> {
+  const db = getPublicClientOrNull();
+  if (!db) return { items: [], total: 0 };
+
+  let query = db
+    .from('products')
+    .select(PRODUCT_WITH_RELATIONS, { count: 'exact' })
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .eq('item_condition', 'used');
+
+  if (categoryId) query = query.eq('category_id', categoryId);
+  if (sellerId) query = query.eq('seller_id', sellerId);
+
+  if (city) {
+    const filter = cityOrFilter(city);
+    if (filter) query = query.or(filter);
+  }
+
+  if (q) {
+    const term = q.replace(/[%,()*\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (term) {
+      query = query.or(
+        `name.ilike.%${term}%,short_description.ilike.%${term}%,description.ilike.%${term}%`,
+      );
+    }
+  }
+
+  const { data, error, count } = await query
+    .order('created_at', { ascending: false })
+    .range(offset, offset + limit - 1);
+
+  if (error) {
+    if (error.code !== '42703') {
+      console.error('[products.listUsedItems]', error.message);
+    }
+    return { items: [], total: 0 };
+  }
+
+  return {
+    items: await attachRatings(db, (data ?? []) as unknown as ProductWithRelations[]),
+    total: count ?? 0,
+  };
+}
+
+/** Categories with at least one live used listing, ready for the /used sidebar. */
+export async function getUsedCategoryCounts(
+  limit = 5000,
+): Promise<{ category_id: string | null; count: number }[]> {
+  const db = getPublicClientOrNull();
+  if (!db) return [];
+
+  const { data, error } = await db
+    .from('products')
+    .select('category_id')
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .eq('item_condition', 'used')
+    .limit(limit);
+
+  if (error) {
+    if (error.code !== '42703') {
+      console.error('[products.getUsedCategoryCounts]', error.message);
+    }
+    return [];
+  }
+
+  const counts = new Map<string | null, number>();
+  for (const row of (data ?? []) as { category_id: string | null }[]) {
+    counts.set(row.category_id, (counts.get(row.category_id) ?? 0) + 1);
+  }
+
+  return [...counts.entries()].map(([category_id, count]) => ({ category_id, count }));
+}
+
+/** Cities that currently have live used listings (left sidebar of /used). */
+export async function getUsedCities(limit = 1000): Promise<string[]> {
+  const db = getPublicClientOrNull();
+  if (!db) return [];
+
+  const { data, error } = await db
+    .from('products')
+    .select('local_city')
+    .eq('is_approved', true)
+    .eq('is_active', true)
+    .eq('item_condition', 'used')
+    .not('local_city', 'is', null)
+    .limit(limit);
+
+  if (error) {
+    if (error.code !== '42703') {
+      console.error('[products.getUsedCities]', error.message);
+    }
+    return [];
+  }
+
+  const seen = new Map<string, string>();
+  for (const row of (data ?? []) as { local_city: string | null }[]) {
+    const city = row.local_city?.trim();
+    if (city) seen.set(city.toLowerCase(), city);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }

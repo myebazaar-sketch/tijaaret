@@ -23,6 +23,15 @@ export type SellingType = 'all_india' | 'local_only';
 /** How a local buyer receives a local order. */
 export type LocalDeliveryType = 'pickup_only' | 'seller_delivery' | 'both';
 
+/**
+ * Is this a brand-new product or a pre-owned one?
+ *
+ * Used items live on /used (OLX-style, local pickup only, no cart) and can be
+ * listed only in categories that allow second-hand goods — never food,
+ * medicine or health-care products.
+ */
+export type ItemCondition = 'new' | 'used';
+
 /** Reach of a local sale, in kilometres or the whole city. */
 export type LocalRadius = '5km' | '10km' | '25km' | 'city_only';
 
@@ -143,6 +152,13 @@ export interface Product {
    */
   preparation_days: number | null;
   /**
+   * New or pre-owned. Defaults to 'new'; used items are local-pickup-only and
+   * are sold through /used with comments instead of a cart.
+   */
+  item_condition: ItemCondition;
+  /** Free-text condition details for a used item, e.g. "1 year old, minor scratches". */
+  condition_note: string | null;
+  /**
    * Seller consent to reveal the pickup point to signed-out shoppers (still
    * delivered by a Server Action, never in page HTML). Default false = city
    * only in public, full address after sign-in.
@@ -259,6 +275,17 @@ export interface Review {
   source: 'tijaaret' | 'imported';
   created_at: string;
   updated_at: string;
+}
+
+/** One message in the comment thread of a used listing. */
+export interface ProductComment {
+  id: string;
+  product_id: string;
+  user_id: string;
+  /** Display name captured when the comment was posted. */
+  author_name: string;
+  body: string;
+  created_at: string;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -410,6 +437,11 @@ export interface ProductInput {
   /** Optional dispatch time in days (0 = same day). Null = not declared. */
   preparationDays: number | null;
   showAddressPublicly: boolean;
+  // --------------------------- Used items --------------------------------
+  /** 'new' (default) or 'used'. Used items are local pickup only. */
+  itemCondition: ItemCondition;
+  /** Condition details shown on the used listing, e.g. "6 months used". */
+  conditionNote: string;
 }
 
 /** Payload for `/seller/register` (logo/banner already uploaded to Storage). */

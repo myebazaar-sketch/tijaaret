@@ -200,6 +200,26 @@ export async function placeOrder(
     ((data ?? []) as ProductRow[]).map((row) => [row.id, row] as const),
   );
 
+  /*
+   * Used items are inspected and paid for in person — they must never reach a
+   * cart or an order. Checked in its own query so checkout keeps working on a
+   * database where supabase/used-items.sql has not been applied yet.
+   */
+  const { data: usedRows } = await db
+    .from('products')
+    .select('id')
+    .in('id', [...wanted.keys()])
+    .eq('item_condition', 'used')
+    .limit(1);
+
+  if ((usedRows ?? []).length > 0) {
+    return {
+      ok: false,
+      error:
+        'A used item in your cart cannot be ordered online — contact the seller directly. Please remove it and try again.',
+    };
+  }
+
   // seller_id -> lines for that seller's order.
   const groups = new Map<
     string,

@@ -12,16 +12,22 @@ import {
 } from '@/lib/queries/products';
 import { getSellerBySlug } from '@/lib/queries/sellers';
 import { listProductReviews } from '@/lib/queries/reviews';
+import { listProductComments } from '@/lib/queries/comments';
+import { getCurrentUser } from '@/lib/auth/session';
 import { discountPercent, certificationLabel, formatPrice, preparationTimeLabel } from '@/lib/utils';
 import { boldFirstKeywordInHtml, descriptionToHtml, plainTextFromHtml } from '@/lib/rich-text';
+import { usedItemsHref } from '@/lib/used';
 import { youtubeThumbnailUrl } from '@/lib/youtube';
 import { ProductCard } from '@/components/product/ProductCard';
 import { ProductGallery } from '@/components/product/ProductGallery';
 import { ProductBadges } from '@/components/product/ProductBadges';
 import { ProductPurchaseActions } from '@/components/product/ProductPurchaseActions';
+import { UsedItemCard } from '@/components/used/UsedItemCard';
 import { StarRating } from '@/components/common/StarRating';
 import { ReviewsSection } from '@/components/reviews/ReviewsSection';
 import { ProductReviewPrompt } from '@/components/reviews/ProductReviewPrompt';
+import { UsedItemContact } from '@/components/used/UsedItemContact';
+import { UsedItemComments } from '@/components/used/UsedItemComments';
 import { BreadcrumbJsonLd, ProductJsonLd } from '@/components/JsonLd';
 
 export const revalidate = 900;
@@ -80,12 +86,16 @@ export default async function ProductPage({ params }: PageProps) {
   const product = await getProductBySlug(slug);
   if (!product) notFound();
 
+  const isUsed = product.item_condition === 'used';
+
   // The seller row is needed for the JSON-LD Offer and the "visit store" link.
-  const [seller, rating, moreFromSeller, reviews] = await Promise.all([
+  const [seller, rating, moreFromSeller, reviews, comments, viewer] = await Promise.all([
     product.seller ? getSellerBySlug(product.seller.store_slug) : Promise.resolve(null),
     getProductRating(product.id),
-    getMoreFromSeller(product.seller_id, product.id, 4),
+    getMoreFromSeller(product.seller_id, product.id, 8),
     listProductReviews(product.id),
+    isUsed ? listProductComments(product.id) : Promise.resolve([]),
+    getCurrentUser(),
   ]);
 
   const off = discountPercent(Number(product.price), product.mrp ? Number(product.mrp) : null);
@@ -112,11 +122,19 @@ export default async function ProductPage({ params }: PageProps) {
 
   const breadcrumb = [
     { name: 'Home', path: '/' },
+    ...(isUsed ? [{ name: 'Used items', path: '/used' }] : []),
     ...(product.category
       ? [{ name: product.category.name, path: `/category/${product.category.slug}` }]
       : []),
     { name: product.name },
   ];
+
+  // Used listings only suggest other used listings (and vice versa).
+  const related = moreFromSeller
+    .filter((item) => (isUsed ? item.item_condition === 'used' : item.item_condition !== 'used'))
+    .slice(0, 4);
+
+  const loginHref = `/login?next=${encodeURIComponent(`/product/${product.slug}`)}`;
 
   return (
     <>
@@ -139,6 +157,16 @@ export default async function ProductPage({ params }: PageProps) {
                 Home
               </Link>
             </li>
+            {isUsed && (
+              <>
+                <li aria-hidden>/</li>
+                <li>
+                  <Link href="/used" className="hover:text-brand-700">
+                    Used items
+                  </Link>
+                </li>
+              </>
+            )}
             {product.category && (
               <>
                 <li aria-hidden>/</li>
@@ -176,13 +204,16 @@ export default async function ProductPage({ params }: PageProps) {
               <span className="badge gap-1 border border-brand-200 bg-brand-50 text-brand-800">
                 <span aria-hidden>✓</span> Verified Seller
               </span>
+              {isUsed && (
+                <span className="badge bg-gold-500 text-ink">Used item</span>
+              )}
             </div>
 
             <h1 className="mt-2 text-2xl font-bold leading-tight tracking-tight text-ink sm:text-3xl">
               {product.name}
             </h1>
 
-            {rating.count > 0 && (
+            {rating.count > 0 && !isUsed && (
               <div className="mt-2">
                 <StarRating value={rating.average} count={rating.count} size="md" />
               </div>
@@ -192,8 +223,8 @@ export default async function ProductPage({ params }: PageProps) {
               <ProductBadges
                 isVeg={product.is_veg}
                 isHalal={product.is_halal}
-                isAlcoholFree={product.is_alcohol_free}
-                certificationNote={product.certification_note}
+                isAlcoholFree={isUsed ? false : product.is_alcohol_free}
+                certificationNote={isUsed ? null : product.certification_note}
               />
             </div>
 
@@ -208,51 +239,79 @@ export default async function ProductPage({ params }: PageProps) {
                 </>
               )}
             </div>
-            <p className="mt-1 text-xs text-ink-mute">Inclusive of all taxes</p>
-
-            {preparationLabel && (
-              <p className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-800">
-                <span aria-hidden>⏱</span>
-                <span>
-                  {preparationLabel}
-                  <span className="ml-1 font-normal text-brand-700">
-                    · dispatch time set by the seller
-                  </span>
-                </span>
-              </p>
-            )}
-
-            <p className="mt-3 text-sm">
-              {inStock ? (
-                <span className="font-medium text-brand-700">
-                  In stock{product.stock <= 10 ? ` — only ${product.stock} left` : ''}
-                </span>
-              ) : (
-                <span className="font-medium text-red-700">Out of stock</span>
-              )}
+            <p className="mt-1 text-xs text-ink-mute">
+              {isUsed ? 'Price set by the owner · sold in person' : 'Inclusive of all taxes'}
             </p>
 
-            <ProductPurchaseActions
-              stock={product.stock}
-              sellingType={product.selling_type}
-              localCity={product.local_city}
-              showAddressPublicly={product.show_address_publicly}
-              product={{
-                id: product.id,
-                name: product.name,
-                slug: product.slug,
-                price: Number(product.price),
-                mrp: product.mrp === null ? null : Number(product.mrp),
-                images: product.images,
-                seller_id: product.seller_id,
-                store_name: product.seller?.store_name ?? env.siteName,
-                stock: product.stock,
-                sellingType: product.selling_type,
-                localCity: product.local_city,
-                localDeliveryType: product.local_delivery_type,
-                deliveryCharge: Number(product.delivery_charge ?? 0),
-              }}
-            />
+            {isUsed ? (
+              <div className="mt-4 space-y-2">
+                <p className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-sm font-semibold text-ink-soft">
+                  <span aria-hidden>📍</span>
+                  {product.local_city ?? product.seller?.city ?? 'India'}
+                  <span className="font-normal text-ink-mute">· local pickup only</span>
+                </p>
+                {product.condition_note && (
+                  <p className="rounded-xl border border-stone-200 bg-white p-3 text-sm leading-relaxed text-ink-soft">
+                    <span className="font-semibold text-ink">Condition: </span>
+                    {product.condition_note}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <>
+                {preparationLabel && (
+                  <p className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-800">
+                    <span aria-hidden>⏱</span>
+                    <span>
+                      {preparationLabel}
+                      <span className="ml-1 font-normal text-brand-700">
+                        · dispatch time set by the seller
+                      </span>
+                    </span>
+                  </p>
+                )}
+
+                <p className="mt-3 text-sm">
+                  {inStock ? (
+                    <span className="font-medium text-brand-700">
+                      In stock{product.stock <= 10 ? ` — only ${product.stock} left` : ''}
+                    </span>
+                  ) : (
+                    <span className="font-medium text-red-700">Out of stock</span>
+                  )}
+                </p>
+              </>
+            )}
+
+            {isUsed ? (
+              <UsedItemContact
+                productId={product.id}
+                city={product.local_city}
+                loginHref={loginHref}
+              />
+            ) : (
+              <ProductPurchaseActions
+                stock={product.stock}
+                sellingType={product.selling_type}
+                localCity={product.local_city}
+                showAddressPublicly={product.show_address_publicly}
+                product={{
+                  id: product.id,
+                  name: product.name,
+                  slug: product.slug,
+                  price: Number(product.price),
+                  mrp: product.mrp === null ? null : Number(product.mrp),
+                  images: product.images,
+                  seller_id: product.seller_id,
+                  store_name: product.seller?.store_name ?? env.siteName,
+                  stock: product.stock,
+                  sellingType: product.selling_type,
+                  localCity: product.local_city,
+                  localDeliveryType: product.local_delivery_type,
+                  deliveryCharge: Number(product.delivery_charge ?? 0),
+                }}
+              />
+            )}
 
             {product.short_description && (
               <p className="mt-6 border-t border-stone-200 pt-6 text-sm leading-relaxed text-ink-soft">
@@ -309,26 +368,45 @@ export default async function ProductPage({ params }: PageProps) {
           </div>
         </div>
 
-        <ProductReviewPrompt productId={product.id} productName={product.name} />
+        {isUsed ? (
+          <UsedItemComments
+            productId={product.id}
+            comments={comments}
+            signedIn={Boolean(viewer)}
+            loginHref={loginHref}
+          />
+        ) : (
+          <>
+            <ProductReviewPrompt productId={product.id} productName={product.name} />
 
-        <ReviewsSection reviews={reviews} average={rating.average} count={rating.count} />
+            <ReviewsSection reviews={reviews} average={rating.average} count={rating.count} />
+          </>
+        )}
 
         {/* ------------------------ More from this seller -------------------- */}
-        {moreFromSeller.length > 0 && product.seller && (
+        {related.length > 0 && product.seller && (
           <section className="mt-16">
             <div className="flex items-baseline justify-between gap-4">
-              <h2 className="text-lg font-bold text-ink">More from {product.seller.store_name}</h2>
+              <h2 className="text-lg font-bold text-ink">
+                {isUsed
+                  ? `More used items from ${product.seller.store_name}`
+                  : `More from ${product.seller.store_name}`}
+              </h2>
               <Link
-                href={`/seller/${product.seller.store_slug}`}
+                href={
+                  isUsed
+                    ? usedItemsHref({ city: product.local_city ?? '' })
+                    : `/seller/${product.seller.store_slug}`
+                }
                 className="text-sm font-medium text-brand-700 hover:underline"
               >
-                Visit store
+                {isUsed ? 'Browse used items' : 'Visit store'}
               </Link>
             </div>
             <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-              {moreFromSeller.map((item) => (
+              {related.map((item) => (
                 <li key={item.id}>
-                  <ProductCard product={item} />
+                  {isUsed ? <UsedItemCard product={item} /> : <ProductCard product={item} />}
                 </li>
               ))}
             </ul>

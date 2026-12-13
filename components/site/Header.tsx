@@ -117,6 +117,14 @@ export function Header() {
           <li className="shrink-0">
             <AllCategoriesLink />
           </li>
+          <li className="shrink-0">
+            <Link
+              href="/used"
+              className="whitespace-nowrap text-[13px] font-semibold text-gold-700 hover:text-gold-800"
+            >
+              Used
+            </Link>
+          </li>
           {PRIMARY_CATEGORIES.map((category) => (
             <li key={category.slug} className="shrink-0">
               <Link
@@ -135,6 +143,14 @@ export function Header() {
           <ul className="flex h-10 items-center justify-center gap-8">
             <li>
               <AllCategoriesLink />
+            </li>
+            <li>
+              <Link
+                href="/used"
+                className="whitespace-nowrap text-[13px] font-semibold text-gold-700 transition-colors hover:text-gold-800"
+              >
+                Used items
+              </Link>
             </li>
             {PRIMARY_CATEGORIES.map((category) => (
               <li key={category.slug}>
