@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { buildMetadata } from '@/lib/seo';
+import { absoluteUrl, buildMetadata } from '@/lib/seo';
 import { env } from '@/lib/env';
 import { getAttributeFields } from '@/lib/catalog';
 import {
@@ -28,6 +28,7 @@ import { ReviewsSection } from '@/components/reviews/ReviewsSection';
 import { ProductReviewPrompt } from '@/components/reviews/ProductReviewPrompt';
 import { UsedItemContact } from '@/components/used/UsedItemContact';
 import { UsedItemComments } from '@/components/used/UsedItemComments';
+import { ShareButton } from '@/components/share/ShareButton';
 import { BreadcrumbJsonLd, ProductJsonLd } from '@/components/JsonLd';
 
 export const revalidate = 900;
@@ -207,6 +208,21 @@ export default async function ProductPage({ params }: PageProps) {
               {isUsed && (
                 <span className="badge bg-gold-500 text-ink">Used item</span>
               )}
+              <ShareButton
+                className="ml-auto !py-1.5 !text-xs"
+                url={absoluteUrl(`/product/${product.slug}`)}
+                title={product.name}
+                text={
+                  product.short_description ??
+                  (isUsed
+                    ? `Pre-owned ${product.name}${
+                        product.local_city ? ` in ${product.local_city}` : ''
+                      } — contact the owner on Tijaaret.`
+                    : `${product.name} — buy online on Tijaaret.`)
+                }
+                image={product.images[0] ? absoluteUrl(product.images[0]) : null}
+                tags={product.tags ?? []}
+              />
             </div>
 
             <h1 className="mt-2 text-2xl font-bold leading-tight tracking-tight text-ink sm:text-3xl">

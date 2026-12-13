@@ -2,12 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import { buildMetadata } from '@/lib/seo';
+import { absoluteUrl, buildMetadata } from '@/lib/seo';
 import { env } from '@/lib/env';
 import { getBlogPostBySlug, getBlogSlugs } from '@/lib/queries/blog';
 import { descriptionToHtml, plainTextFromHtml } from '@/lib/rich-text';
 import { BlogAuthorBox } from '@/components/blog/BlogAuthorBox';
 import { YouTubeEmbed } from '@/components/blog/YouTubeEmbed';
+import { ShareButton } from '@/components/share/ShareButton';
 import { BlogPostJsonLd, BreadcrumbJsonLd } from '@/components/JsonLd';
 
 export const revalidate = 300;
@@ -108,6 +109,17 @@ export default async function BlogPostPage({ params }: PageProps) {
 
         <div className="mt-6">
           <BlogAuthorBox post={post} />
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-b border-stone-200 pb-6">
+          <ShareButton
+            className="!py-1.5 !text-xs"
+            url={absoluteUrl(`/blog/${post.slug}`)}
+            title={post.title}
+            text={post.excerpt ?? `Read “${post.title}” on Tijaaret.`}
+            image={post.cover_image ? absoluteUrl(post.cover_image) : null}
+            tags={post.tags ?? []}
+          />
         </div>
 
         {post.cover_image && (
