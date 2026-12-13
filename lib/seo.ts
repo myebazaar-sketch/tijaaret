@@ -54,6 +54,8 @@ export interface SeoInput {
   keywords?: string[];
   publishedTime?: string;
   modifiedTime?: string;
+  /** Extra <meta> tags, e.g. Open Graph product namespace tags. */
+  other?: Metadata['other'];
 }
 
 /**
@@ -70,6 +72,7 @@ export function buildMetadata({
   keywords,
   publishedTime,
   modifiedTime,
+  other,
 }: SeoInput): Metadata {
   const url = absoluteUrl(path);
   const desc = truncate(description);
@@ -83,6 +86,7 @@ export function buildMetadata({
     title: absoluteTitle ? { absolute: finalTitle } : title,
     description: desc,
     keywords,
+    ...(other ? { other } : {}),
     alternates: { canonical: url },
     openGraph: {
       type,
@@ -210,6 +214,93 @@ export function productJsonLd({
   const url = absoluteUrl(`/product/${product.slug}`);
   const images = product.images.map((src) => absoluteUrl(src));
 
+  const isUsed = product.item_condition === 'used';
+  const isLocal = product.selling_type === 'local_only';
+
+  // Dispatch days: the seller's own number, or a realistic same-week default.
+  const handlingDays =
+    typeof product.preparation_days === 'number' ? Math.max(0, product.preparation_days) : 1;
+  const deliveryCharge = Number(product.delivery_charge ?? 0).toFixed(2);
+
+  /*
+   * Google Merchant listings read shipping from the Offer. Build a complete
+   * OfferShippingDetails (destination + rate + handling/transit time) for
+   * everything that actually ships or is delivered:
+   *   all_india  -> anywhere in India
+   *   local_only -> the seller's city (seller delivery)
+   * Used items are pickup-only and get `availableAtOrFrom` instead.
+   */
+  const shippingDetails = isUsed
+    ? undefined
+    : {
+        '@type': 'OfferShippingDetails',
+        shippingDestination: {
+          '@type': 'DefinedRegion',
+          addressCountry: 'IN',
+        },
+        shippingRate: {
+          '@type': 'MonetaryAmount',
+          value: deliveryCharge,
+          currency,
+        },
+        deliveryTime: {
+          '@type': 'ShippingDeliveryTime',
+          handlingTime: {
+            '@type': 'QuantitativeValue',
+            minValue: handlingDays,
+            maxValue: handlingDays,
+            unitCode: 'DAY',
+          },
+          transitTime: {
+            '@type': 'QuantitativeValue',
+            minValue: 3,
+            maxValue: 7,
+            unitCode: 'DAY',
+          },
+        },
+      };
+
+  // Pickup / local inventory location (city only — the exact address is private).
+  const availableAtOrFrom =
+    (isUsed || isLocal) && product.local_city
+      ? {
+          '@type': 'Place',
+          address: {
+            '@type': 'PostalAddress',
+            addressLocality: product.local_city,
+            addressCountry: 'IN',
+          },
+        }
+      : undefined;
+
+  /*
+   * Return policy is only declared once the shop has a published policy
+   * (NEXT_PUBLIC_RETURN_WINDOW_DAYS). Never invent consumer terms.
+   */
+  const returnPolicy =
+    !isUsed && env.returnWindowDays > 0
+      ? {
+          '@type': 'MerchantReturnPolicy',
+          applicableCountry: 'IN',
+          returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+          merchantReturnDays: env.returnWindowDays,
+          returnMethod: 'https://schema.org/ReturnByMail',
+          returnFees: 'https://schema.org/FreeReturn',
+          ...(env.returnPolicyUrl
+            ? { merchantReturnLink: absoluteUrl(env.returnPolicyUrl) }
+            : {}),
+        }
+      : undefined;
+
+  const additionalProperty = Object.entries(product.attributes ?? {})
+    .filter(([, value]) => String(value ?? '').trim().length > 0)
+    .slice(0, 12)
+    .map(([name, value]) => ({
+      '@type': 'PropertyValue',
+      name: name.replace(/_/g, ' '),
+      value: String(value),
+    }));
+
   return {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -227,8 +318,10 @@ export function productJsonLd({
     sku: product.id,
     url,
     image: images.length > 0 ? images : undefined,
+    // Brand is one of Google's accepted identifiers (gtin / mpn / brand).
     brand: { '@type': 'Brand', name: seller.store_name },
     category: product.category?.name,
+    ...(additionalProperty.length > 0 ? { additionalProperty } : {}),
     offers: {
       '@type': 'Offer',
       url,
@@ -237,33 +330,17 @@ export function productJsonLd({
       availability:
         product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       // Used listings are marked as such so Google does not treat them as new stock.
-      itemCondition:
-        product.item_condition === 'used'
-          ? 'https://schema.org/UsedCondition'
-          : 'https://schema.org/NewCondition',
+      itemCondition: isUsed
+        ? 'https://schema.org/UsedCondition'
+        : 'https://schema.org/NewCondition',
       seller: {
         '@type': 'Organization',
         name: seller.store_name,
         url: absoluteUrl(`/seller/${seller.store_slug}`),
-     
       },
-      // Optional seller-declared dispatch time (supabase/product-preparation-time.sql).
-      ...(typeof product.preparation_days === 'number'
-        ? {
-            shippingDetails: {
-              '@type': 'OfferShippingDetails',
-              deliveryTime: {
-                '@type': 'ShippingDeliveryTime',
-                handlingTime: {
-                  '@type': 'QuantitativeValue',
-                  minValue: product.preparation_days,
-                  maxValue: product.preparation_days,
-                  unitCode: 'DAY',
-                },
-              },
-            },
-          }
-        : {}),
+      ...(shippingDetails ? { shippingDetails } : {}),
+      ...(availableAtOrFrom ? { availableAtOrFrom } : {}),
+      ...(returnPolicy ? { hasMerchantReturnPolicy: returnPolicy } : {}),
     },
     ...(ratingCount > 0
       ? {

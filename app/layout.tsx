@@ -3,6 +3,7 @@ import { Poppins } from 'next/font/google';
 import { env, getSiteUrl } from '@/lib/env';
 import { CartProvider } from '@/context/CartContext';
 import { OrganizationJsonLd } from '@/components/JsonLd';
+import { Analytics, AnalyticsNoScript } from '@/components/analytics/Analytics';
 import './globals.css';
 
 /** Wordmark font — matches the geometric sans used in the logo. */
@@ -85,12 +86,21 @@ export const metadata: Metadata = {
     },
   },
 
-  ...(env.googleSiteVerification || env.bingSiteVerification
+  ...(env.googleSiteVerification || env.bingSiteVerification || env.metaDomainVerification
     ? {
         verification: {
           ...(env.googleSiteVerification ? { google: env.googleSiteVerification } : {}),
-          ...(env.bingSiteVerification
-            ? { other: { 'msvalidate.01': env.bingSiteVerification } }
+          ...(env.bingSiteVerification || env.metaDomainVerification
+            ? {
+                other: {
+                  ...(env.bingSiteVerification
+                    ? { 'msvalidate.01': env.bingSiteVerification }
+                    : {}),
+                  ...(env.metaDomainVerification
+                    ? { 'facebook-domain-verification': env.metaDomainVerification }
+                    : {}),
+                },
+              }
             : {}),
         },
       }
@@ -108,6 +118,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en-IN" suppressHydrationWarning className={brandFont.variable}>
       <body>
+        {/* GTM / Meta fallbacks must sit immediately after <body>. */}
+        <AnalyticsNoScript />
+        {/* GTM container + optional GA4 / Meta Pixel (env-driven). */}
+        <Analytics />
         {/* Cart state is client-side (localStorage) and shared by the header
             badge, /cart and /checkout — so the provider wraps the whole app. */}
         <CartProvider>{children}</CartProvider>

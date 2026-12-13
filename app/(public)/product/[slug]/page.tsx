@@ -29,6 +29,7 @@ import { ProductReviewPrompt } from '@/components/reviews/ProductReviewPrompt';
 import { UsedItemContact } from '@/components/used/UsedItemContact';
 import { UsedItemComments } from '@/components/used/UsedItemComments';
 import { ShareButton } from '@/components/share/ShareButton';
+import { ProductMeta } from '@/components/seo/ProductMeta';
 import { BreadcrumbJsonLd, ProductJsonLd } from '@/components/JsonLd';
 
 export const revalidate = 900;
@@ -137,13 +138,33 @@ export default async function ProductPage({ params }: PageProps) {
 
   const loginHref = `/login?next=${encodeURIComponent(`/product/${product.slug}`)}`;
 
+  /*
+   * Product structured data must never disappear just because the extra store
+   * lookup failed — fall back to the seller fields already joined onto the row.
+   */
+  const structuredSeller = seller ?? (product.seller
+    ? {
+        ...product.seller,
+        description: null,
+        banner: null,
+        rating: 0,
+      }
+    : null);
+
   return (
     <>
+      <ProductMeta
+        price={Number(product.price).toFixed(2)}
+        availability={product.stock > 0 ? 'in stock' : 'out of stock'}
+        condition={isUsed ? 'used' : 'new'}
+        brand={product.seller?.store_name ?? env.siteName}
+        retailerItemId={product.id}
+      />
       <BreadcrumbJsonLd items={breadcrumb} />
-      {seller && (
+      {structuredSeller && (
         <ProductJsonLd
           product={product}
-          seller={seller}
+          seller={structuredSeller}
           ratingAverage={rating.average}
           ratingCount={rating.count}
         />

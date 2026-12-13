@@ -25,9 +25,28 @@ export const env = {
 
   googleSiteVerification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || '',
   bingSiteVerification: process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION || '',
+  metaDomainVerification: process.env.NEXT_PUBLIC_META_DOMAIN_VERIFICATION || '',
 
-  /** Support email shown in the footer. */
-  contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'orders@tijaaret.com',
+  // -------------------------------------------------------------------------
+  // Measurement tags (components/analytics/Analytics.tsx). Public by nature.
+  // -------------------------------------------------------------------------
+  /** Google Tag Manager container. Defaults to the live Tijaaret container. */
+  gtmId: process.env.NEXT_PUBLIC_GTM_ID || 'GTM-PMBPNNQ3',
+  /** GA4 measurement id — only when GA4 is NOT fired from inside GTM. */
+  gaMeasurementId: process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || '',
+  /** Meta (Facebook/Instagram) Pixel id. */
+  metaPixelId: process.env.NEXT_PUBLIC_META_PIXEL_ID || '',
+
+  /**
+   * Merchant return policy for Product rich results. Leave at 0 until a real
+   * returns policy is published; then set the number of days (e.g. 7) and
+   * optionally the policy page URL. Google shows "N-day returns" from this.
+   */
+  returnWindowDays: Number(process.env.NEXT_PUBLIC_RETURN_WINDOW_DAYS || 0) || 0,
+  returnPolicyUrl: process.env.NEXT_PUBLIC_RETURN_POLICY_URL || '',
+
+  /** Support email shown in the footer and on /contact. */
+  contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'admin@tijaarte.com',
   /**
    * WhatsApp number in international format without punctuation, e.g.
    * `919876543210`. The footer hides the WhatsApp link until this is set, so we

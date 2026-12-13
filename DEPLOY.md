@@ -189,6 +189,14 @@ select count(*) from public.products;
    | `RESEND_API_KEY`                 | `re_…` (**Sensitive** ✔)                  |
    | `EMAIL_FROM`                     | `Tijaaret <orders@tijaaret.com>`         |
    | `NEXT_PUBLIC_SESSION_MAX_AGE_SECONDS` | `86400` (optional, 24 h default)    |
+   | `NEXT_PUBLIC_GTM_ID`             | `GTM-PMBPNNQ3` (optional, live default)  |
+   | `NEXT_PUBLIC_GA_MEASUREMENT_ID`  | `G-…` (optional, only if GA4 is not in GTM) |
+   | `NEXT_PUBLIC_META_PIXEL_ID`      | Meta Pixel id (optional)                 |
+   | `NEXT_PUBLIC_RETURN_WINDOW_DAYS` | e.g. `7` once a returns policy exists (optional) |
+   | `NEXT_PUBLIC_CONTACT_EMAIL`      | `admin@tijaarte.com` (footer + /contact) |
+   | `NEXT_PUBLIC_CONTACT_PHONE`      | `+918796509342` (tel: link)              |
+   | `NEXT_PUBLIC_INSTAGRAM_URL`      | Instagram profile (footer + /contact)    |
+   | `NEXT_PUBLIC_FACEBOOK_URL`       | Facebook page (footer + /contact)        |
 
    `NEXT_PUBLIC_SITE_URL` must be the **final** domain (no trailing slash) — it drives
    canonical tags, `sitemap.xml` and `robots.txt`.
@@ -204,6 +212,11 @@ select count(*) from public.products;
    - `https://your-domain.com/robots.txt` → sitemap pointer present
    - `/product/<slug>` view-source → `<script type="application/ld+json">` with `"@type":"Product"`
    - `/seller/dashboard` while signed out → redirects to `/login?next=%2Fseller%2Fdashboard`
+   - Google Tag Manager → open DevTools → **Network**/**Elements** and confirm
+     `googletagmanager.com/gtm.js?id=GTM-PMBPNNQ3` loads (the loader is injected after
+     hydration by `next/script`) and the GTM `<noscript>` iframe sits right after `<body>`.
+     Extra pixels (Meta, TikTok, Clarity…) go in `components/analytics/extra-tags.tsx`;
+     IDs live in env vars.
 8. **Google Search Console** → add the domain → submit `/sitemap.xml`
    (Bing Webmaster Tools too, if you want). Add the verification token to the env vars
    (`NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`, `NEXT_PUBLIC_BING_SITE_VERIFICATION`) and redeploy.
