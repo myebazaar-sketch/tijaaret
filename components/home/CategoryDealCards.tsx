@@ -46,7 +46,7 @@ export function CategoryDealCards({ categories }: { categories: CategoryWithCoun
               <li key={category.id}>
                 <Link
                   href={`/category/${category.slug}`}
-                  className="group relative flex h-36 overflow-hidden rounded-2xl border border-line bg-brand-50 transition-all hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md sm:h-44"
+                  className="group relative flex aspect-square overflow-hidden rounded-2xl border border-line bg-brand-50 transition-all hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md"
                 >
                   {image ? (
                     <Image

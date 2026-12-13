@@ -16,6 +16,8 @@ export interface HomeSections {
   under199: ProductWithRelations[];
   deals: ProductWithRelations[];
   recommended: ProductWithRelations[];
+  bestSellers: ProductWithRelations[];
+  under499: ProductWithRelations[];
   grocery: ProductWithRelations[];
   fashion: ProductWithRelations[];
   newPicks: ProductWithRelations[];
@@ -148,15 +150,27 @@ export async function getHomeSections(): Promise<HomeSections> {
 
   const recommended = [...pool].sort(
     (a, b) =>
+      (b.rating_average ?? 0) - (a.rating_average ?? 0) ||
+      (b.rating_count ?? 0) - (a.rating_count ?? 0),
+  );
+
+  const bestSellers = [...pool].sort(
+    (a, b) =>
       (b.rating_count ?? 0) - (a.rating_count ?? 0) ||
       (b.rating_average ?? 0) - (a.rating_average ?? 0),
   );
+
+  const underFiveHundred = [...pool]
+    .filter((product) => Number(product.price) <= 499)
+    .sort((a, b) => Number(a.price) - Number(b.price));
 
   // `pool` is already newest-first, so it doubles as the "New picks" row.
   const newPicks = pickFour(pool, pool);
   const under199 = pickFour(underBudget, pool);
   const deals = pickFour(discounted, pool);
   const recommendedRow = pickFour(recommended, pool);
+  const bestSellerRow = pickFour(bestSellers, pool);
+  const under499Row = pickFour(underFiveHundred, pool);
 
   // Category rows stay strictly on-topic: no filler from other shelves.
   const grocery = groceryResult.items.slice(0, SECTION_SIZE);
@@ -166,6 +180,8 @@ export async function getHomeSections(): Promise<HomeSections> {
     under199,
     deals,
     recommended: recommendedRow,
+    bestSellers: bestSellerRow,
+    under499: under499Row,
     grocery,
     fashion,
     newPicks,
