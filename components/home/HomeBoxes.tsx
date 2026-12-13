@@ -22,7 +22,7 @@ export function HomeBoxes({ boxes }: { boxes: HomeBox[] }) {
   return (
     <section aria-label="Featured product shelves" className="bg-mist py-6 sm:py-10">
       <div className="container-page">
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
           {boxes.map((box) => (
             <li key={box.id} className="flex">
               <HomeBoxCard box={box} />
@@ -46,7 +46,7 @@ function HomeBoxCard({ box }: { box: HomeBox }) {
     >
       <h2
         id={headingId}
-        className="line-clamp-1 text-sm font-bold tracking-tight text-ink sm:text-[15px]"
+        className="line-clamp-1 text-[15px] font-bold tracking-tight text-ink sm:text-base"
       >
         {box.title}
       </h2>
@@ -56,7 +56,7 @@ function HomeBoxCard({ box }: { box: HomeBox }) {
           {box.emptyText ?? 'New listings land here as soon as they are approved.'}
         </p>
       ) : (
-        <ul className="mt-2 grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2">
+        <ul className="mt-2 grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2 sm:gap-2.5">
           {visible.map((product) => (
             <li key={product.id} className="min-h-0">
               <MiniProductCard product={product} />
@@ -72,7 +72,7 @@ function HomeBoxCard({ box }: { box: HomeBox }) {
 
       <Link
         href={box.href}
-        className="mt-2 shrink-0 text-[11px] font-semibold text-brand-700 hover:underline sm:text-xs"
+        className="mt-2 shrink-0 text-xs font-semibold text-brand-700 hover:underline"
       >
         {box.hrefLabel} →
       </Link>
@@ -111,10 +111,10 @@ function MiniProductCard({ product }: { product: ProductWithRelations }) {
         )}
       </span>
 
-      <span className="mt-1 line-clamp-1 text-[11px] font-medium leading-tight text-ink group-hover:text-brand-700">
+      <span className="mt-1.5 line-clamp-1 text-xs font-medium leading-tight text-ink group-hover:text-brand-700">
         {product.name}
       </span>
-      <span className="text-[11px] font-bold leading-tight text-ink">
+      <span className="text-xs font-bold leading-tight text-ink">
         {formatPrice(product.price)}
       </span>
     </Link>
