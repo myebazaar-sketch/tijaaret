@@ -17,7 +17,7 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import { checkProductSlug, saveProduct } from '@/lib/actions/seller';
-import { BUCKETS, MAX_PRODUCT_IMAGES, uploadImages, validateImageFile } from '@/lib/storage';
+import { BUCKETS, IMAGE_OPTIMISE_NOTE, MAX_PRODUCT_IMAGES, uploadImages, validateImageFile } from '@/lib/storage';
 import {
   CONDITION_NOTE_PLACEHOLDER,
   categoryAllowsUsedItems,
@@ -735,16 +735,16 @@ export function ProductForm({
           <h2 className="text-base font-bold text-ink">Images</h2>
           <p className="mt-1 text-xs text-ink-mute">
             Up to {MAX_PRODUCT_IMAGES} images. The first image is the main one — use the arrows to
-            reorder by removing and re-adding.
+            reorder by removing and re-adding. {IMAGE_OPTIMISE_NOTE}
           </p>
 
           <div className="mt-4 flex flex-wrap gap-3">
             {existingImages.map((src, index) => (
               <div
                 key={src}
-                className="relative h-24 w-24 overflow-hidden rounded-lg border border-stone-200"
+                className="relative h-24 w-24 overflow-hidden rounded-lg border border-stone-200 bg-stone-50"
               >
-                <Image src={src} alt={`Product image ${index + 1}`} fill sizes="96px" className="object-cover" />
+                <Image src={src} alt={`Product image ${index + 1}`} fill sizes="96px" className="object-contain p-1" />
                 {index === 0 && (
                   <span className="badge absolute left-1 top-1 bg-brand-600 text-white">Main</span>
                 )}
@@ -762,10 +762,10 @@ export function ProductForm({
             {newFiles.map((item, index) => (
               <div
                 key={item.preview}
-                className="relative h-24 w-24 overflow-hidden rounded-lg border border-dashed border-brand-300"
+                className="relative h-24 w-24 overflow-hidden rounded-lg border border-dashed border-brand-300 bg-stone-50"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={item.preview} alt={`New image ${index + 1}`} className="h-full w-full object-cover" />
+                <img src={item.preview} alt={`New image ${index + 1}`} className="h-full w-full object-contain p-1" />
                 <span className="badge absolute left-1 top-1 bg-gold-500 text-ink">New</span>
                 <button
                   type="button"

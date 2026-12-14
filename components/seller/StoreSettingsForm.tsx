@@ -269,7 +269,7 @@ export function StoreSettingsForm({
             {bannerPreview && <p className="mt-1 text-xs text-brand-700">New banner selected</p>}
             <p className="mt-1 text-xs text-ink-mute">
               Wide {SELLER_BANNER_SPEC}. Keep the important part in the centre — phones crop
-              the sides. Banner up to 5 MB.
+              the sides. Banner up to 5 MB; it is resized and compressed automatically.
             </p>
           </div>
         </div>

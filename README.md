@@ -300,7 +300,9 @@ Implementation notes:
   re-renders would silently drop the logo and fall back to the letter badge.
 - Recommended export: transparent PNG, 72–96 px tall (rendered at 44 px, so 2× for retina),
   under 200 KB.
-- Favicon: add `app/icon.png` (512×512) and Next.js serves it automatically.
+- Favicon artwork is `public/tijaaret_favicon.png`; the committed sizes (`favicon.ico`, 16/32 px PNGs, `apple-touch-icon.png`, `icon-192/512.png`) are wired through `metadata.icons` in `app/layout.tsx` and `app/manifest.ts`. Regenerate them if the artwork changes.
+- Uploads are web-optimised **in the browser before they reach Storage**: `optimizeImage()` in `lib/storage.ts` fits each file inside its bucket's longest-edge cap (products 1600 px, logos/avatars 512 px, store banners 1600 px, blog covers 1600 px, homepage banners 1920 px) and re-encodes it as WebP (q 0.82). A failed decode falls back to the original file so a seller is never blocked.
+- Product imagery renders with `object-contain` (cards, gallery, cart, dashboards), so a photo is always shown in full instead of being cropped to the card shape.
 - Seller store logos are separate: they are uploaded per store from `/seller/dashboard/settings`
   and live in the `seller-assets` Supabase Storage bucket.
 - Seller artwork sizes are shown in both branding forms (`SELLER_LOGO_SPEC` / `SELLER_BANNER_SPEC`

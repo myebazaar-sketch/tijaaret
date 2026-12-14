@@ -46,7 +46,7 @@ function TrendingCard({ product }: { product: ProductWithRelations }) {
             alt={product.name}
             fill
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-            className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            className="object-contain p-1 transition-transform duration-300 group-hover:scale-[1.03]"
           />
         ) : (
           <span className="grid h-full place-items-center text-3xl text-stone-300" aria-hidden>

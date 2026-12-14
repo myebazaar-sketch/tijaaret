@@ -77,7 +77,7 @@ export default async function BuyerOrderDetailPage({ params }: PageProps) {
                 <span className="relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-lg border border-stone-200 bg-stone-50">
                   {image ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={image} alt="" className="h-full w-full object-cover" />
+                    <img src={image} alt="" className="h-full w-full object-contain p-1" />
                   ) : (
                     <span className="text-xs text-ink-mute">—</span>
                   )}

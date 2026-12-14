@@ -95,7 +95,7 @@ export default async function SellerProductsPage() {
                               alt=""
                               fill
                               sizes="44px"
-                              className="object-cover"
+                              className="object-contain p-0.5"
                             />
                           ) : (
                             <span className="text-xs text-ink-mute">—</span>

@@ -60,7 +60,7 @@ export function ProductGallery({
             fill
             priority
             sizes="(max-width: 1024px) 100vw, 50vw"
-            className="object-cover"
+            className="object-contain p-2"
           />
         ) : (
           <span className="grid h-full place-items-center text-6xl text-stone-300" aria-hidden>
@@ -99,7 +99,7 @@ export function ProductGallery({
                   }
                   fill
                   sizes="120px"
-                  className="object-cover"
+                  className="object-contain p-0.5"
                 />
                 {item.kind === 'video' && (
                   <span

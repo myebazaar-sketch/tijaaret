@@ -96,7 +96,7 @@ function MiniProductCard({ product }: { product: ProductWithRelations }) {
             alt={product.name}
             fill
             sizes="(max-width: 640px) 45vw, (max-width: 1280px) 22vw, 12vw"
-            className="object-cover transition-transform duration-300 group-hover:scale-[1.05]"
+            className="object-contain p-1 transition-transform duration-300 group-hover:scale-[1.05]"
           />
         ) : (
           <span className="grid h-full place-items-center text-2xl text-stone-300" aria-hidden>

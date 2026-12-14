@@ -157,7 +157,7 @@ export default async function SellerOrdersPage({ searchParams }: PageProps) {
                               key={`${order.id}-${index}`}
                               className="relative h-14 w-14 overflow-hidden rounded-lg border-2 border-white bg-stone-100 shadow-sm"
                             >
-                              <Image src={src} alt="" fill sizes="56px" className="object-cover" />
+                              <Image src={src} alt="" fill sizes="56px" className="object-contain p-1" />
                             </span>
                           ))}
                           {extraPhotos > 0 && (

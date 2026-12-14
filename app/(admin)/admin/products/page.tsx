@@ -67,7 +67,7 @@ export default async function AdminProductsPage() {
                       <div className="flex items-center gap-3">
                         <span className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-lg border border-stone-200 bg-stone-50">
                           {image ? (
-                            <Image src={image} alt="" fill sizes="44px" className="object-cover" />
+                            <Image src={image} alt="" fill sizes="44px" className="object-contain p-0.5" />
                           ) : (
                             <span className="text-xs text-ink-mute">—</span>
                           )}

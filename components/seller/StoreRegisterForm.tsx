@@ -392,7 +392,8 @@ export function StoreRegisterForm({
           </div>
 
           <p className="text-xs text-ink-mute sm:col-span-2">
-            JPG, PNG, WebP or AVIF. Logo up to 2 MB, banner up to 5 MB.
+            JPG, PNG, WebP or AVIF. Logo up to 2 MB, banner up to 5 MB — images are resized
+            and compressed automatically.
           </p>
         </div>
       </section>

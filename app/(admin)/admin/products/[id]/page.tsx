@@ -108,7 +108,7 @@ export default async function AdminProductReviewPage({
                       alt={`${product.name} image ${index + 1}`}
                       fill
                       sizes="(max-width: 640px) 50vw, 240px"
-                      className="object-cover"
+                      className="object-contain p-1"
                     />
                     {index === 0 && (
                       <span className="badge absolute left-1.5 top-1.5 bg-brand-600 text-white">

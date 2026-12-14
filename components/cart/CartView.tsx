@@ -144,7 +144,7 @@ export function CartView() {
                             alt={item.name}
                             fill
                             sizes="80px"
-                            className="object-cover"
+                            className="object-contain p-1"
                           />
                         ) : (
                           <span className="grid h-full place-items-center text-xl text-stone-300" aria-hidden>
