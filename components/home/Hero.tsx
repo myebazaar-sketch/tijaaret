@@ -114,7 +114,7 @@ export function Hero({ banners }: { banners: HeroBanner[] }) {
             }
           }}
         >
-          <div className="relative grid min-h-[232px] sm:min-h-[320px] lg:min-h-[420px]">
+          <div className="relative grid sm:min-h-[320px] lg:min-h-[420px]">
             {slides.map((slide, slideIndex) => {
               const active = slideIndex === index;
 
@@ -125,29 +125,38 @@ export function Hero({ banners }: { banners: HeroBanner[] }) {
                   aria-roledescription="slide"
                   aria-label={`Slide ${slideIndex + 1} of ${count}`}
                   aria-hidden={!active}
-                  className={`relative col-start-1 row-start-1 flex items-center overflow-hidden transition-opacity duration-700 ${
+                  className={`relative col-start-1 row-start-1 flex flex-col overflow-hidden transition-opacity duration-700 sm:flex-row sm:items-center ${
                     active ? 'opacity-100' : 'pointer-events-none opacity-0'
                   }`}
                 >
                   {slide.image ? (
-                    <Image
-                      src={slide.image}
-                      alt=""
-                      fill
-                      sizes="(max-width: 1500px) 100vw, 1500px"
-                      priority={slideIndex === 0}
-                      loading={slideIndex === 0 ? 'eager' : 'lazy'}
-                      fetchPriority={slideIndex === 0 ? 'high' : 'auto'}
-                      className="object-cover"
-                    />
+                    <>
+                      {/* Mobile: wide banner shown at its own 8:3 ratio so nothing is cropped.
+                          sm+: fills the hero behind the copy, anchored right so subjects stay visible. */}
+                      <div className="relative aspect-[8/3] w-full sm:absolute sm:inset-0 sm:aspect-auto">
+                        <Image
+                          src={slide.image}
+                          alt=""
+                          fill
+                          sizes="(max-width: 1500px) 100vw, 1500px"
+                          priority={slideIndex === 0}
+                          loading={slideIndex === 0 ? 'eager' : 'lazy'}
+                          fetchPriority={slideIndex === 0 ? 'high' : 'auto'}
+                          className="object-cover object-right"
+                        />
+                      </div>
+                      {/* Gradient keeps the copy readable over any banner image. */}
+                      <div className="absolute inset-0 hidden bg-gradient-to-r from-ink/80 via-ink/45 to-transparent sm:block" />
+                    </>
                   ) : (
                     <div className="absolute inset-0 bg-gradient-to-br from-brand-600 via-brand-700 to-brand-900" />
                   )}
 
-                  {/* Gradient keeps the copy readable over any banner image. */}
-                  <div className="absolute inset-0 bg-gradient-to-r from-ink/80 via-ink/45 to-transparent" />
-
-                  <div className="relative max-w-lg p-5 sm:p-8 lg:p-12">
+                  <div
+                    className={`relative max-w-lg p-5 sm:p-8 lg:p-12 ${
+                      slide.image ? 'bg-brand-900 sm:bg-transparent' : ''
+                    }`}
+                  >
                     {slideIndex === 0 ? (
                       <h1 className={headingClass}>{slide.title}</h1>
                     ) : (

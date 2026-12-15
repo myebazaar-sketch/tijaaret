@@ -27,8 +27,8 @@ those files (they are committed assets, not generated at build time).
 
 Homepage artwork (replace these, keep the filenames):
 
-  - `hero.jpg`   — 4:3 illustration, ~1200×900, under 200 KB. Rendered at
-                   up to 380 px tall in the hero.
+  - `hero.jpg`   — wide 8:3 illustration, 1600×600, under 200 KB. Shown
+                   uncropped on mobile and as a full-bleed background on sm+.
   - `blog-1.jpg` — 4:3 thumbnail (~480×360).
   - `blog-2.jpg` — 4:3 thumbnail (~480×360).
   - `blog-3.jpg` — 4:3 thumbnail (~480×360).
