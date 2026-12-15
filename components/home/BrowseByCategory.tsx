@@ -93,9 +93,9 @@ export function BrowseByCategory({
           )}
         </div>
 
-        <div className="mt-4 grid gap-5 lg:grid-cols-[210px_minmax(0,1fr)] lg:gap-8">
-          <nav aria-label="Browse categories">
-            <ul className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 lg:mx-0 lg:block lg:overflow-visible lg:px-0 lg:pb-0">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[210px_minmax(0,1fr)] lg:gap-8">
+          <nav aria-label="Browse categories" className="min-w-0">
+            <ul className="no-scrollbar -mx-4 flex w-[calc(100%+2rem)] gap-1.5 overflow-x-auto px-4 pb-1 lg:mx-0 lg:block lg:w-full lg:overflow-visible lg:px-0 lg:pb-0">
               <li>
                 <ListButton
                   label="All products"

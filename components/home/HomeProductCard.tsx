@@ -67,9 +67,9 @@ export function HomeProductCard({ product }: { product: ProductWithRelations }) 
           )}
         </div>
 
-        <div className="mt-1.5 flex min-h-[16px] items-center gap-2 text-[11px] text-ink-mute">
+        <div className="mt-1.5 flex min-h-[16px] flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-mute">
           {ratingCount > 0 ? (
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
               <span className="text-gold-500" aria-hidden>
                 ★
               </span>
@@ -77,10 +77,10 @@ export function HomeProductCard({ product }: { product: ProductWithRelations }) 
               <span>({ratingCount})</span>
             </span>
           ) : (
-            <span>New arrival</span>
+            <span className="whitespace-nowrap">New arrival</span>
           )}
           {prep && (
-            <span className="ml-auto inline-flex items-center gap-1 font-medium text-brand-700">
+            <span className="ml-auto inline-flex items-center gap-1 whitespace-nowrap font-medium text-brand-700">
               <span aria-hidden>⏱</span>
               {prep}
             </span>

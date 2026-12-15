@@ -114,7 +114,7 @@ export function Hero({ banners }: { banners: HeroBanner[] }) {
             }
           }}
         >
-          <div className="relative aspect-[16/10] sm:aspect-[16/7] lg:aspect-[16/5]">
+          <div className="relative grid min-h-[232px] sm:min-h-[320px] lg:min-h-[420px]">
             {slides.map((slide, slideIndex) => {
               const active = slideIndex === index;
 
@@ -125,7 +125,7 @@ export function Hero({ banners }: { banners: HeroBanner[] }) {
                   aria-roledescription="slide"
                   aria-label={`Slide ${slideIndex + 1} of ${count}`}
                   aria-hidden={!active}
-                  className={`absolute inset-0 transition-opacity duration-700 ${
+                  className={`relative col-start-1 row-start-1 flex items-center overflow-hidden transition-opacity duration-700 ${
                     active ? 'opacity-100' : 'pointer-events-none opacity-0'
                   }`}
                 >
@@ -141,59 +141,57 @@ export function Hero({ banners }: { banners: HeroBanner[] }) {
                       className="object-cover"
                     />
                   ) : (
-                    <div className="h-full w-full bg-gradient-to-br from-brand-600 via-brand-700 to-brand-900" />
+                    <div className="absolute inset-0 bg-gradient-to-br from-brand-600 via-brand-700 to-brand-900" />
                   )}
 
                   {/* Gradient keeps the copy readable over any banner image. */}
                   <div className="absolute inset-0 bg-gradient-to-r from-ink/80 via-ink/45 to-transparent" />
 
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="max-w-lg p-5 sm:p-8 lg:p-12">
-                      {slideIndex === 0 ? (
-                        <h1 className={headingClass}>{slide.title}</h1>
-                      ) : (
-                        <p className={headingClass}>{slide.title}</p>
-                      )}
+                  <div className="relative max-w-lg p-5 sm:p-8 lg:p-12">
+                    {slideIndex === 0 ? (
+                      <h1 className={headingClass}>{slide.title}</h1>
+                    ) : (
+                      <p className={headingClass}>{slide.title}</p>
+                    )}
 
-                      {slide.subtitle && (
-                        <p className="mt-2 max-w-md text-xs leading-relaxed text-white/85 sm:mt-3 sm:text-sm lg:text-base">
-                          {slide.subtitle}
-                        </p>
-                      )}
+                    {slide.subtitle && (
+                      <p className="mt-2 max-w-md text-xs leading-relaxed text-white/85 sm:mt-3 sm:text-sm lg:text-base">
+                        {slide.subtitle}
+                      </p>
+                    )}
 
-                      <div className="mt-4 flex flex-wrap gap-2 sm:mt-6 sm:gap-3">
-                        {slide.link && slide.buttonText ? (
-                          isExternal(slide.link) ? (
-                            <a
-                              href={slide.link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              tabIndex={active ? 0 : -1}
-                              className="btn-gold px-5 sm:px-6"
-                            >
-                              {slide.buttonText}
-                            </a>
-                          ) : (
-                            <Link
-                              href={slide.link}
-                              tabIndex={active ? 0 : -1}
-                              className="btn-gold px-5 sm:px-6"
-                            >
-                              {slide.buttonText}
-                            </Link>
-                          )
-                        ) : null}
-
-                        {slideIndex === 0 && (
-                          <Link
-                            href="/become-a-seller"
+                    <div className="mt-4 flex flex-wrap gap-2 sm:mt-6 sm:gap-3">
+                      {slide.link && slide.buttonText ? (
+                        isExternal(slide.link) ? (
+                          <a
+                            href={slide.link}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             tabIndex={active ? 0 : -1}
-                            className="btn border border-white/40 bg-white/10 px-5 text-white backdrop-blur hover:bg-white/20 sm:px-6"
+                            className="btn-gold px-5 sm:px-6"
                           >
-                            Become a Seller
+                            {slide.buttonText}
+                          </a>
+                        ) : (
+                          <Link
+                            href={slide.link}
+                            tabIndex={active ? 0 : -1}
+                            className="btn-gold px-5 sm:px-6"
+                          >
+                            {slide.buttonText}
                           </Link>
-                        )}
-                      </div>
+                        )
+                      ) : null}
+
+                      {slideIndex === 0 && (
+                        <Link
+                          href="/become-a-seller"
+                          tabIndex={active ? 0 : -1}
+                          className="btn border border-white/40 bg-white/10 px-5 text-white backdrop-blur hover:bg-white/20 sm:px-6"
+                        >
+                          Become a Seller
+                        </Link>
+                      )}
                     </div>
                   </div>
                 </div>
