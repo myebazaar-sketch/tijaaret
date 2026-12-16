@@ -55,7 +55,14 @@ export function CheckoutView({
     clearCart,
     setDeliveryMethod,
     syncing,
+    syncCart,
   } = useCart();
+
+  // Re-price every row (including the seller's shipping slabs) on entering
+  // checkout, so the summary never shows a stale shipping charge.
+  useEffect(() => {
+    void syncCart();
+  }, [syncCart]);
 
   const defaultSaved = savedAddresses.find((row) => row.is_default) ?? savedAddresses[0] ?? null;
 

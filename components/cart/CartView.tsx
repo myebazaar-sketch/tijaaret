@@ -8,6 +8,7 @@
  * truth; localStorage is persisted by the provider).
  */
 
+import { useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -36,7 +37,14 @@ export function CartView() {
     setDeliveryMethod,
     syncing,
     lastSync,
+    syncCart,
   } = useCart();
+
+  // Re-price every row (including the seller's shipping slabs) whenever the
+  // cart screen opens.
+  useEffect(() => {
+    void syncCart();
+  }, [syncCart]);
 
   // The cart lives in localStorage, so it can be minutes (or days) old. The
   // provider re-reads every row once per page load; this notice tells the buyer

@@ -97,6 +97,15 @@ create table if not exists public.sellers (
   -- Direct UPI collection (supabase/seller-payments.sql). Never granted to anon.
   upi_id                text,
   accept_upi            boolean not null default false,
+  -- Seller-level cart-value shipping slabs (supabase/seller-shipping-slabs.sql).
+  shipping_rate_under_100 numeric(10,2) not null default 0
+              constraint sellers_shipping_rate_under_100_check check (shipping_rate_under_100 >= 0),
+  shipping_rate_100_499   numeric(10,2) not null default 0
+              constraint sellers_shipping_rate_100_499_check check (shipping_rate_100_499 >= 0),
+  shipping_rate_500_999   numeric(10,2) not null default 0
+              constraint sellers_shipping_rate_500_999_check check (shipping_rate_500_999 >= 0),
+  shipping_rate_1000_plus numeric(10,2) not null default 0
+              constraint sellers_shipping_rate_1000_plus_check check (shipping_rate_1000_plus >= 0),
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   constraint sellers_slug_format check (store_slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
@@ -462,6 +471,40 @@ alter table public.profiles
 alter table public.sellers
   add column if not exists upi_id     text,
   add column if not exists accept_upi boolean not null default false;
+
+alter table public.sellers
+  add column if not exists shipping_rate_under_100 numeric(10,2) not null default 0,
+  add column if not exists shipping_rate_100_499   numeric(10,2) not null default 0,
+  add column if not exists shipping_rate_500_999   numeric(10,2) not null default 0,
+  add column if not exists shipping_rate_1000_plus numeric(10,2) not null default 0;
+
+do $$
+begin
+  alter table public.sellers
+    add constraint sellers_shipping_rate_under_100_check check (shipping_rate_under_100 >= 0);
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.sellers
+    add constraint sellers_shipping_rate_100_499_check check (shipping_rate_100_499 >= 0);
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.sellers
+    add constraint sellers_shipping_rate_500_999_check check (shipping_rate_500_999 >= 0);
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.sellers
+    add constraint sellers_shipping_rate_1000_plus_check check (shipping_rate_1000_plus >= 0);
+exception when duplicate_object then null;
+end $$;
 
 alter table public.orders
   add column if not exists payment_status       text not null default 'unpaid',
@@ -1517,6 +1560,8 @@ grant select (
   logo, banner, city, state, gst, fssai,
   commission_rate, rejection_note, is_approved, rating,
   default_selling_type, default_city,
+  shipping_rate_under_100, shipping_rate_100_499,
+  shipping_rate_500_999, shipping_rate_1000_plus,
   created_at, updated_at
 ) on table public.sellers to anon;
 

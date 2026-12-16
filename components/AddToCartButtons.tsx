@@ -13,7 +13,6 @@ import {
   useCart,
   type CartProductInput,
 } from '@/context/CartContext';
-import { formatPrice } from '@/lib/utils';
 
 interface AddToCartButtonsProps {
   product: CartProductInput;
@@ -33,7 +32,6 @@ export function AddToCartButtons({ product, stock, buyNowBlocked = false }: AddT
   const disabled = stock <= 0;
   const max = Math.max(stock, 1);
   const clamp = (value: number) => Math.min(Math.max(value, 1), max);
-  const shipping = Math.max(0, Number(product.deliveryCharge) || 0);
 
   useEffect(() => {
     return () => {
@@ -125,11 +123,8 @@ export function AddToCartButtons({ product, stock, buyNowBlocked = false }: AddT
             {cartCount} item{cartCount === 1 ? '' : 's'} in your cart. {' '}
           </span>
         )}
-        {shipping > 0
-          ? `Shipping ${formatPrice(shipping)}, set by the store. `
-          : 'Shipping is set by the store. '}
-        Delivery charges are confirmed in your cart. Prices are in INR and include GST where
-        applicable.
+        Shipping and delivery charges are confirmed in your cart. Prices are in INR and include GST
+        where applicable.
       </p>
 
       {/* Toast — announced politely, auto-dismisses after 2.5s. */}

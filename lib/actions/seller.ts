@@ -260,6 +260,11 @@ const settingsSchema = storeSchema
     // Direct UPI collection.
     acceptUpi: z.boolean().optional().default(false),
     upiId: z.string().trim().max(100).optional().default(''),
+    // Seller-level standard shipping slabs (₹).
+    shippingUnder100: z.coerce.number().min(0).max(100000).optional().default(0),
+    shipping100To499: z.coerce.number().min(0).max(100000).optional().default(0),
+    shipping500To999: z.coerce.number().min(0).max(100000).optional().default(0),
+    shipping1000Plus: z.coerce.number().min(0).max(100000).optional().default(0),
   });
 
 export async function updateStoreSettings(
@@ -320,6 +325,10 @@ export async function updateStoreSettings(
       ...localDefaults,
       upi_id: upiId || null,
       accept_upi: data.acceptUpi,
+      shipping_rate_under_100: data.shippingUnder100,
+      shipping_rate_100_499: data.shipping100To499,
+      shipping_rate_500_999: data.shipping500To999,
+      shipping_rate_1000_plus: data.shipping1000Plus,
       ...(data.logo ? { logo: data.logo } : {}),
       ...(data.banner ? { banner: data.banner } : {}),
     })
@@ -331,6 +340,13 @@ export async function updateStoreSettings(
         ok: false,
         error:
           'Direct UPI payments are not enabled on this database yet. Apply supabase/seller-payments.sql and try again.',
+      };
+    }
+    if (error.code === '42703' && /shipping_rate_/i.test(error.message)) {
+      return {
+        ok: false,
+        error:
+          'Seller shipping slabs are not enabled on this database yet. Apply supabase/seller-shipping-slabs.sql and try again.',
       };
     }
     return { ok: false, error: error.message };

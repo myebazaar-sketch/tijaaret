@@ -46,6 +46,20 @@ export function StoreSettingsForm({
   const [acceptUpi, setAcceptUpi] = useState(Boolean(seller.accept_upi));
   const [upiId, setUpiId] = useState(seller.upi_id ?? '');
 
+  // Standard shipping charges by the store's cart goods value.
+  const [shippingUnder100, setShippingUnder100] = useState(
+    String(Number(seller.shipping_rate_under_100 ?? 0)),
+  );
+  const [shipping100To499, setShipping100To499] = useState(
+    String(Number(seller.shipping_rate_100_499 ?? 0)),
+  );
+  const [shipping500To999, setShipping500To999] = useState(
+    String(Number(seller.shipping_rate_500_999 ?? 0)),
+  );
+  const [shipping1000Plus, setShipping1000Plus] = useState(
+    String(Number(seller.shipping_rate_1000_plus ?? 0)),
+  );
+
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
@@ -105,6 +119,10 @@ export function StoreSettingsForm({
           defaultLocalAddress,
           acceptUpi,
           upiId,
+          shippingUnder100: Number(shippingUnder100) || 0,
+          shipping100To499: Number(shipping100To499) || 0,
+          shipping500To999: Number(shipping500To999) || 0,
+          shipping1000Plus: Number(shipping1000Plus) || 0,
         });
 
         if (!result.ok) {
@@ -368,6 +386,111 @@ export function StoreSettingsForm({
                 </p>
               </div>
         </div>
+      </section>
+
+      <section className="card p-6">
+        <h2 className="text-base font-bold text-ink">Shipping charges</h2>
+        <p className="mt-1 text-xs leading-relaxed text-ink-mute">
+          Standard (courier) shipping is calculated from the total goods value of <strong>your
+          store&apos;s items</strong> in the buyer&apos;s cart. Enter the charge for each range and
+          set 0 for free shipping. Local delivery and pickup keep using the product&apos;s local
+          delivery charge.
+        </p>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label htmlFor="shippingUnder100" className="label">
+              Under ₹100
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-mute">
+                ₹
+              </span>
+              <input
+                id="shippingUnder100"
+                type="number"
+                min={0}
+                step={1}
+                inputMode="numeric"
+                value={shippingUnder100}
+                onChange={(event) => setShippingUnder100(event.target.value)}
+                className="input pl-7"
+                placeholder="0"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="shipping100To499" className="label">
+              ₹100 – ₹499
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-mute">
+                ₹
+              </span>
+              <input
+                id="shipping100To499"
+                type="number"
+                min={0}
+                step={1}
+                inputMode="numeric"
+                value={shipping100To499}
+                onChange={(event) => setShipping100To499(event.target.value)}
+                className="input pl-7"
+                placeholder="0"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="shipping500To999" className="label">
+              ₹500 – ₹999
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-mute">
+                ₹
+              </span>
+              <input
+                id="shipping500To999"
+                type="number"
+                min={0}
+                step={1}
+                inputMode="numeric"
+                value={shipping500To999}
+                onChange={(event) => setShipping500To999(event.target.value)}
+                className="input pl-7"
+                placeholder="0"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="shipping1000Plus" className="label">
+              ₹1,000 &amp; above
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-mute">
+                ₹
+              </span>
+              <input
+                id="shipping1000Plus"
+                type="number"
+                min={0}
+                step={1}
+                inputMode="numeric"
+                value={shipping1000Plus}
+                onChange={(event) => setShipping1000Plus(event.target.value)}
+                className="input pl-7"
+                placeholder="0"
+              />
+            </div>
+          </div>
+        </div>
+
+        <p className="mt-3 rounded-lg bg-stone-50 px-3 py-2 text-[11px] leading-relaxed text-ink-mute">
+          Example: if a buyer has ₹750 of your products in the cart, the ₹500 – ₹999 rate is
+          applied once for your store — not per product.
+        </p>
       </section>
 
       <section className="card p-6">

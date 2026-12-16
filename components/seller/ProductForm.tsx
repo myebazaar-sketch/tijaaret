@@ -1203,32 +1203,41 @@ export function ProductForm({
 
             {!isUsed && (
               <>
-                <div>
-                  <label htmlFor="deliveryCharge" className="label">
-                    Delivery charge (₹)
-                  </label>
-                  <input
-                    id="deliveryCharge"
-                    type="number"
-                    min={0}
-                    step="1"
-                    inputMode="numeric"
-                    value={deliveryCharge}
-                    onChange={(event) => setDeliveryCharge(event.target.value)}
-                    className="input"
-                    placeholder="0"
-                  />
-                  <p className="mt-1 text-xs text-ink-mute">
-                    {Number(deliveryCharge) > 0
-                      ? localEnabled
+                {localEnabled ? (
+                  <div>
+                    <label htmlFor="deliveryCharge" className="label">
+                      Local delivery charge (₹)
+                    </label>
+                    <input
+                      id="deliveryCharge"
+                      type="number"
+                      min={0}
+                      step="1"
+                      inputMode="numeric"
+                      value={deliveryCharge}
+                      onChange={(event) => setDeliveryCharge(event.target.value)}
+                      className="input"
+                      placeholder="0"
+                    />
+                    <p className="mt-1 text-xs text-ink-mute">
+                      {Number(deliveryCharge) > 0
                         ? `Buyers in ${localCity || 'your city'} pay ${formatPrice(Number(deliveryCharge))} for seller delivery. Pickup from your shop is always free.`
-                        : `Buyers pay ${formatPrice(Number(deliveryCharge))} to ship this product. Charged once per product, not per unit.`
-                      : localEnabled
-                        ? 'Free seller delivery in your city. Pickup from your shop is always free.'
-                        : 'Free shipping on this product.'}
-                  </p>
-                  {err('deliveryCharge')}
-                </div>
+                        : 'Free seller delivery in your city. Pickup from your shop is always free.'}
+                    </p>
+                    {err('deliveryCharge')}
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-2.5 text-xs leading-relaxed text-ink-mute">
+                    <p className="font-semibold text-ink">Shipping charges</p>
+                    <p className="mt-0.5">
+                      Standard shipping is set once in{' '}
+                      <Link href="/seller/dashboard/settings" className="font-semibold text-brand-700 underline">
+                        Store settings → Shipping charges
+                      </Link>{' '}
+                      and calculated on your store&apos;s cart value — not per product.
+                    </p>
+                  </div>
+                )}
 
                 <div>
                   <label htmlFor="preparationDays" className="label">

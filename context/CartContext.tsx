@@ -31,6 +31,7 @@ import {
   type CartItem,
   type CartProductInput,
   type DeliveryMethod,
+  type SellerShippingRates,
 } from '@/lib/cart';
 import { getCartFacts, type CartFact } from '@/lib/actions/cart';
 import type { SellingType } from '@/lib/types';
@@ -85,6 +86,38 @@ interface CartContextValue {
 /*  Helpers                                                                  */
 /* -------------------------------------------------------------------------- */
 
+function parseShippingRates(value: unknown): SellerShippingRates | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const under100 = Number(row.under100);
+  const from100To499 = Number(row.from100To499);
+  const from500To999 = Number(row.from500To999);
+  const from1000Plus = Number(row.from1000Plus);
+  if (![under100, from100To499, from500To999, from1000Plus].every(Number.isFinite)) {
+    return null;
+  }
+  return {
+    under100: Math.max(0, under100),
+    from100To499: Math.max(0, from100To499),
+    from500To999: Math.max(0, from500To999),
+    from1000Plus: Math.max(0, from1000Plus),
+  };
+}
+
+function sameShipping(
+  a: SellerShippingRates | null | undefined,
+  b: SellerShippingRates | null | undefined,
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    a.under100 === b.under100 &&
+    a.from100To499 === b.from100To499 &&
+    a.from500To999 === b.from500To999 &&
+    a.from1000Plus === b.from1000Plus
+  );
+}
+
 /** Never trust localStorage: coerce and drop anything malformed. */
 function parseStoredCart(raw: string | null): CartItem[] {
   if (!raw) return [];
@@ -138,6 +171,7 @@ function parseStoredCart(raw: string | null): CartItem[] {
           delivery_charge: Number.isFinite(Number(row.delivery_charge))
             ? Math.max(0, Number(row.delivery_charge))
             : 0,
+          seller_shipping: parseShippingRates(row.seller_shipping),
         },
       ];
     });
@@ -183,6 +217,7 @@ function cartFactsChanged(a: CartItem, b: CartItem): boolean {
     a.local_city !== b.local_city ||
     a.local_delivery_type !== b.local_delivery_type ||
     a.delivery_charge !== b.delivery_charge ||
+    !sameShipping(a.seller_shipping, b.seller_shipping) ||
     (a.images[0] ?? a.image) !== (b.images[0] ?? b.image)
   );
 }
@@ -206,6 +241,7 @@ function patchWithFact(item: CartItem, fact: CartFact): CartItem {
     local_city: fact.local_city,
     local_delivery_type: fact.local_delivery_type,
     delivery_charge: fact.delivery_charge,
+    seller_shipping: fact.shipping_rates,
     // Stock may have dropped below what is in the cart.
     qty: Math.min(item.qty, Math.max(1, fact.stock)),
   };
@@ -428,6 +464,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         local_city: product.localCity?.trim() ? product.localCity.trim() : null,
         local_delivery_type: product.localDeliveryType ?? null,
         delivery_charge: Math.max(0, Number(product.deliveryCharge) || 0),
+        seller_shipping: product.sellerShipping ?? null,
       };
 
       commit([...current, next]);

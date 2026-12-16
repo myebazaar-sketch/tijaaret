@@ -26,13 +26,16 @@ import {
   deliveryOptionsFor,
   isDeliveryMethodAvailable,
   resolveDeliveryMethod,
+  shippingRatesFromRow,
   type DeliveryMethod,
+  type SellerShippingRow,
 } from '@/lib/cart';
 import { citiesMatch } from '@/lib/local';
 import type {
   ActionResult,
   LocalDeliveryType,
   PaymentMethod,
+  SellerShippingRates,
   SellingType,
 } from '@/lib/types';
 
@@ -341,45 +344,71 @@ export async function placeOrder(
     (parsed.data.payments ?? []).map((choice) => [choice.seller_id, choice.method]),
   );
 
-  // Snapshot each store's UPI setup once. If the migration has not been
-  // applied yet, degrade to COD-only rather than breaking checkout.
+  // Snapshot each store's payment setup and shipping slabs once. Older
+  // databases (before seller-payments / seller-shipping-slabs) degrade safely.
+  type SellerInfoRow = {
+    id: string;
+    store_name: string;
+    accept_upi?: boolean | null;
+    upi_id?: string | null;
+  } & SellerShippingRow;
+
   const sellerInfo = new Map<
     string,
-    { store_name: string; accept_upi: boolean; upi_id: string | null }
+    {
+      store_name: string;
+      accept_upi: boolean;
+      upi_id: string | null;
+      shipping_rates: SellerShippingRates | null;
+    }
   >();
-  const { data: sellerRows, error: sellerError } = await db
+
+  let sellerRows: SellerInfoRow[] = [];
+  let sellerError: { code?: string; message?: string } | null = null;
+
+  const withAll = await db
     .from('sellers')
-    .select('id, store_name, accept_upi, upi_id')
+    .select(
+      'id, store_name, accept_upi, upi_id, shipping_rate_100_499, shipping_rate_1000_plus, shipping_rate_500_999, shipping_rate_under_100',
+    )
     .in('id', [...groups.keys()]);
 
-  if (sellerError?.code === '42703') {
-    const { data: legacyRows } = await db
+  if (!withAll.error) {
+    sellerRows = (withAll.data ?? []) as SellerInfoRow[];
+  } else if (withAll.error.code === '42703') {
+    const withPayments = await db
       .from('sellers')
-      .select('id, store_name')
+      .select('id, store_name, accept_upi, upi_id')
       .in('id', [...groups.keys()]);
-    for (const row of (legacyRows ?? []) as { id: string; store_name: string }[]) {
-      sellerInfo.set(row.id, {
-        store_name: row.store_name,
-        accept_upi: false,
-        upi_id: null,
-      });
+
+    if (!withPayments.error) {
+      sellerRows = (withPayments.data ?? []) as SellerInfoRow[];
+    } else if (withPayments.error.code === '42703') {
+      const legacy = await db
+        .from('sellers')
+        .select('id, store_name')
+        .in('id', [...groups.keys()]);
+      sellerRows = (legacy.data ?? []) as SellerInfoRow[];
+      sellerError = legacy.error;
+    } else {
+      sellerError = withPayments.error;
     }
-  } else if (sellerError) {
-    console.error('[orders.placeOrder] seller lookup failed:', sellerError.message);
-    return { ok: false, error: 'We could not load the store payment details. Please try again.' };
   } else {
-    for (const row of (sellerRows ?? []) as {
-      id: string;
-      store_name: string;
-      accept_upi: boolean | null;
-      upi_id: string | null;
-    }[]) {
-      sellerInfo.set(row.id, {
-        store_name: row.store_name,
-        accept_upi: Boolean(row.accept_upi),
-        upi_id: row.upi_id,
-      });
-    }
+    sellerError = withAll.error;
+  }
+
+  if (sellerError) {
+    console.error('[orders.placeOrder] seller lookup failed:', sellerError.message);
+    return { ok: false, error: 'We could not load the store details. Please try again.' };
+  }
+
+  for (const row of sellerRows) {
+    sellerInfo.set(row.id, {
+      store_name: row.store_name,
+      accept_upi: Boolean(row.accept_upi),
+      upi_id: row.upi_id ?? null,
+      shipping_rates: shippingRatesFromRow(row),
+    });
   }
 
   interface PreparedGroup {
@@ -402,10 +431,13 @@ export async function placeOrder(
   let overallTotal = 0;
 
   for (const [sellerId, group] of groups) {
-    const options = deliveryOptionsFor(group.products);
     const choice = requested.get(sellerId);
     const storeInfo = sellerInfo.get(sellerId);
     const storeName = storeInfo?.store_name ?? 'This store';
+    const options = deliveryOptionsFor(group.products, {
+      rates: storeInfo?.shipping_rates ?? null,
+      subtotal: group.subtotal,
+    });
 
     if (choice && !isDeliveryMethodAvailable(choice, options)) {
       // The store changed what it offers after the item went into the cart.

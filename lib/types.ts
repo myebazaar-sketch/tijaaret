@@ -61,6 +61,18 @@ export type PaymentMethod = 'cod' | 'upi' | 'card' | 'netbanking';
  */
 export type PaymentStatus = 'unpaid' | 'submitted' | 'paid' | 'rejected';
 
+/** Seller's cart-value shipping charges for standard (courier) delivery. */
+export interface SellerShippingRates {
+  /** Goods value under ₹100. */
+  under100: number;
+  /** ₹100 – ₹499. */
+  from100To499: number;
+  /** ₹500 – ₹999. */
+  from500To999: number;
+  /** ₹1,000 and above. */
+  from1000Plus: number;
+}
+
 export interface Profile {
   id: string;
   role: UserRole;
@@ -100,6 +112,11 @@ export interface Seller {
   upi_id: string | null;
   /** True when the seller accepts direct UPI payments. */
   accept_upi: boolean;
+  /** Standard shipping slabs by the seller's cart goods value. */
+  shipping_rate_under_100: number | string;
+  shipping_rate_100_499: number | string;
+  shipping_rate_500_999: number | string;
+  shipping_rate_1000_plus: number | string;
   created_at: string;
   updated_at: string;
 }
@@ -500,6 +517,11 @@ export interface StoreSettingsInput {
   /** Direct UPI collection settings. */
   acceptUpi: boolean;
   upiId: string;
+  /** Shipping charges (₹) for standard delivery by cart goods value. */
+  shippingUnder100: number;
+  shipping100To499: number;
+  shipping500To999: number;
+  shipping1000Plus: number;
 }
 
 /* -------------------------------------------------------------------------- */

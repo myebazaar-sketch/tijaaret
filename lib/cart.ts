@@ -7,9 +7,14 @@
  * exclusively in the provider.
  */
 
-import type { DeliveryMethod, LocalDeliveryType, SellingType } from '@/lib/types';
+import type {
+  DeliveryMethod,
+  LocalDeliveryType,
+  SellerShippingRates,
+  SellingType,
+} from '@/lib/types';
 
-export type { DeliveryMethod };
+export type { DeliveryMethod, SellerShippingRates };
 
 /** The only localStorage key the app ever reads or writes for the cart. */
 export const CART_STORAGE_KEY = 'tijaaret_cart';
@@ -38,6 +43,8 @@ export interface CartItem {
   local_delivery_type: LocalDeliveryType | null;
   /** The one delivery price for this listing. 0 = FREE. */
   delivery_charge: number;
+  /** Seller's cart-value standard shipping slabs (null until synced). */
+  seller_shipping: SellerShippingRates | null;
 }
 
 /** What a product page hands to `addToCart()`. */
@@ -56,6 +63,55 @@ export interface CartProductInput {
   localDeliveryType?: LocalDeliveryType | null;
   /** The one delivery price for this listing. 0 = FREE. */
   deliveryCharge?: number | string | null;
+  /** Seller's cart-value standard shipping slabs. */
+  sellerShipping?: SellerShippingRates | null;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Seller cart-value shipping slabs                                          */
+/* -------------------------------------------------------------------------- */
+
+/** Raw seller row fields returned by PostgREST. */
+export interface SellerShippingRow {
+  shipping_rate_under_100?: number | string | null;
+  shipping_rate_100_499?: number | string | null;
+  shipping_rate_500_999?: number | string | null;
+  shipping_rate_1000_plus?: number | string | null;
+}
+
+function rateToNumber(value: number | string | null | undefined): number {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.max(0, Math.round(amount * 100) / 100) : 0;
+}
+
+/**
+ * Converts a seller row to shipping rates. Returns null when the columns are
+ * not present (migration not applied) so callers can keep the old per-product
+ * fallback instead of silently making shipping free.
+ */
+export function shippingRatesFromRow(
+  row: SellerShippingRow | null | undefined,
+): SellerShippingRates | null {
+  if (!row || typeof row.shipping_rate_under_100 === 'undefined') return null;
+  return {
+    under100: rateToNumber(row.shipping_rate_under_100),
+    from100To499: rateToNumber(row.shipping_rate_100_499),
+    from500To999: rateToNumber(row.shipping_rate_500_999),
+    from1000Plus: rateToNumber(row.shipping_rate_1000_plus),
+  };
+}
+
+/** Standard shipping charge for one store's cart goods value. */
+export function shippingChargeForSubtotal(
+  subtotal: number,
+  rates: SellerShippingRates | null | undefined,
+): number {
+  if (!rates) return 0;
+  const value = Math.max(0, Number(subtotal) || 0);
+  if (value < 100) return rateToNumber(rates.under100);
+  if (value < 500) return rateToNumber(rates.from100To499);
+  if (value < 1000) return rateToNumber(rates.from500To999);
+  return rateToNumber(rates.from1000Plus);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -70,6 +126,11 @@ export interface DeliverySource {
   local_city: string | null;
   local_delivery_type: LocalDeliveryType | null;
   delivery_charge: number | string | null;
+  /** Used by the cart client to total a seller's goods for shipping slabs. */
+  price?: number | string;
+  qty?: number;
+  /** Seller-level standard shipping slabs (client cart rows). */
+  seller_shipping?: SellerShippingRates | null;
 }
 
 /** Which delivery methods one seller's items allow. */
@@ -111,8 +172,15 @@ function effectiveLocalType(item: DeliverySource): 'pickup' | 'delivery' | 'both
 /**
  * A Global listing ships: one option. A Local listing can be collected (always
  * free) and, if the seller delivers, delivered for the listing's one charge.
+ *
+ * Standard shipping uses the seller's cart-value slabs when provided; if the
+ * seller row has no slab columns yet, it falls back to summing per-product
+ * delivery_charge (the previous behaviour).
  */
-export function deliveryOptionsFor(items: DeliverySource[]): GroupDeliveryOptions {
+export function deliveryOptionsFor(
+  items: DeliverySource[],
+  shippingContext?: { rates?: SellerShippingRates | null; subtotal?: number },
+): GroupDeliveryOptions {
   const local = items.filter((item) => item.selling_type !== 'all_india');
 
   const anyPickup = local.some((item) => {
@@ -134,14 +202,28 @@ export function deliveryOptionsFor(items: DeliverySource[]): GroupDeliveryOption
     0,
   );
 
-  // Shipping: the same price, charged once per product (not per unit).
-  const seen = new Set<string>();
+  // Standard shipping: seller's cart-value slab when configured, otherwise
+  // fall back to the old once-per-product delivery_charge sum.
+  const rates =
+    shippingContext?.rates ?? items.find((item) => item.seller_shipping)?.seller_shipping ?? null;
   let shipping = 0;
-  for (const item of items) {
-    const key = item.product_id ?? item.id ?? `row-${seen.size}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    shipping += Math.max(0, Number(item.delivery_charge) || 0);
+
+  if (rates) {
+    const subtotal =
+      shippingContext?.subtotal ??
+      items.reduce(
+        (sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1),
+        0,
+      );
+    shipping = shippingChargeForSubtotal(subtotal, rates);
+  } else {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const key = item.product_id ?? item.id ?? `row-${seen.size}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      shipping += Math.max(0, Number(item.delivery_charge) || 0);
+    }
   }
 
   return {
@@ -251,7 +333,12 @@ export function summariseCart(
   }
 
   for (const group of map.values()) {
-    const options = deliveryOptionsFor(group.items);
+    const sellerShipping =
+      group.items.find((item) => item.seller_shipping)?.seller_shipping ?? null;
+    const options = deliveryOptionsFor(group.items, {
+      rates: sellerShipping,
+      subtotal: group.subtotal,
+    });
     const method = resolveDeliveryMethod(methods[group.sellerId], options);
     const deliverable = hasDeliveryOption(options);
     const deliveryCharge = deliverable

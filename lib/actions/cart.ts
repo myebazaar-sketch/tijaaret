@@ -19,7 +19,13 @@
 import { z } from 'zod';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { isSupabaseConfigured } from '@/lib/env';
-import type { ActionResult, LocalDeliveryType, SellingType } from '@/lib/types';
+import { shippingRatesFromRow, type SellerShippingRow } from '@/lib/cart';
+import type {
+  ActionResult,
+  LocalDeliveryType,
+  SellerShippingRates,
+  SellingType,
+} from '@/lib/types';
 
 /** Everything the cart needs to re-price and re-resolve a delivery method. */
 export interface CartFact {
@@ -36,6 +42,8 @@ export interface CartFact {
   local_delivery_type: LocalDeliveryType | null;
   /** The one delivery price for this listing. 0 = FREE. */
   delivery_charge: number;
+  /** Seller-level cart-value standard shipping slabs (null before migration). */
+  shipping_rates: SellerShippingRates | null;
   /** False when the listing was paused, unapproved, deleted or sold out. */
   available: boolean;
 }
@@ -57,13 +65,16 @@ interface ProductRow {
   local_delivery_type: LocalDeliveryType | null;
   delivery_charge: number | string | null;
   /** PostgREST returns a to-one join as an object (or a 1-item array). */
-  seller: { store_name: string } | { store_name: string }[] | null;
+  seller: (SellerShippingRow & { store_name: string })[] | (SellerShippingRow & { store_name: string }) | null;
+}
+
+function sellerOf(seller: ProductRow['seller']) {
+  if (!seller) return null;
+  return Array.isArray(seller) ? (seller[0] ?? null) : seller;
 }
 
 function storeNameOf(seller: ProductRow['seller']): string {
-  if (!seller) return 'Store';
-  if (Array.isArray(seller)) return seller[0]?.store_name ?? 'Store';
-  return seller.store_name ?? 'Store';
+  return sellerOf(seller)?.store_name ?? 'Store';
 }
 
 function toMoney(value: number | string | null): number {
@@ -81,35 +92,50 @@ export async function getCartFacts(ids: string[]): Promise<ActionResult<CartFact
 
   const db = await createSupabaseServerClient();
 
-  const { data, error } = await db
-    .from('products')
-    .select(
-      `id, name, price, mrp, stock, images, seller_id, is_approved, is_active,
+  const productSelect = (withShipping: boolean) => `id, name, price, mrp, stock, images, seller_id, is_approved, is_active,
        selling_type, local_city, local_delivery_type, delivery_charge,
-       seller:sellers!products_seller_id_fkey ( store_name )`,
-    )
+       seller:sellers!products_seller_id_fkey ( store_name${
+         withShipping
+           ? ', shipping_rate_under_100, shipping_rate_100_499, shipping_rate_500_999, shipping_rate_1000_plus'
+           : ''
+       } )`;
+
+  let result = await db
+    .from('products')
+    .select(productSelect(true))
     .in('id', parsed.data);
+
+  // Before supabase/seller-shipping-slabs.sql, fall back to the old columns.
+  if (result.error?.code === '42703') {
+    result = await db.from('products').select(productSelect(false)).in('id', parsed.data);
+  }
+
+  const { data, error } = result;
 
   if (error) {
     console.error('[cart.getCartFacts] query failed:', error.message);
     return { ok: false, error: 'We could not refresh your cart. Please reload the page.' };
   }
 
-  const facts = ((data ?? []) as ProductRow[]).map<CartFact>((row) => ({
-    id: row.id,
-    name: row.name,
-    price: toMoney(row.price),
-    mrp: row.mrp === null ? null : toMoney(row.mrp),
-    stock: row.stock,
-    images: Array.isArray(row.images) ? row.images.filter(Boolean) : [],
-    seller_id: row.seller_id,
-    store_name: storeNameOf(row.seller),
-    selling_type: row.selling_type ?? 'all_india',
-    local_city: row.local_city,
-    local_delivery_type: row.local_delivery_type,
-    delivery_charge: toMoney(row.delivery_charge),
-    available: row.is_approved && row.is_active && row.stock > 0,
-  }));
+  const facts = ((data ?? []) as unknown as ProductRow[]).map<CartFact>((row) => {
+    const seller = sellerOf(row.seller);
+    return {
+      id: row.id,
+      name: row.name,
+      price: toMoney(row.price),
+      mrp: row.mrp === null ? null : toMoney(row.mrp),
+      stock: row.stock,
+      images: Array.isArray(row.images) ? row.images.filter(Boolean) : [],
+      seller_id: row.seller_id,
+      store_name: storeNameOf(row.seller),
+      selling_type: row.selling_type ?? 'all_india',
+      local_city: row.local_city,
+      local_delivery_type: row.local_delivery_type,
+      delivery_charge: toMoney(row.delivery_charge),
+      shipping_rates: shippingRatesFromRow(seller),
+      available: row.is_approved && row.is_active && row.stock > 0,
+    };
+  });
 
   return { ok: true, data: facts };
 }
