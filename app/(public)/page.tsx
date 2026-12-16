@@ -18,9 +18,8 @@ import { BlogTeasers } from '@/components/home/BlogTeasers';
  * HTML for crawlers. ISR keeps it fast: the page is rebuilt every 5 minutes
  * instead of querying Supabase on every visit.
  *
- * Layout: banner carousel -> six category tiles -> seller logo row ->
- * category browser (text list on the left, products on the right) -> trust
- * content.
+ * Layout: banner carousel -> six category tiles -> category browser (text list
+ * on the left, products on the right) -> trust content -> sellers row -> blog.
  */
 export const revalidate = 300;
 
@@ -60,9 +59,9 @@ export default async function HomePage() {
       <Hero banners={banners} />
       <TrustStrip />
       <CategoryShowcase categories={sections.categories} />
-      <LocalSellers sellers={sellers} />
       <BrowseByCategory shelves={sections.browseShelves} pool={sections.browsePool} />
       <WhyTijaaret />
+      <LocalSellers sellers={sellers} />
       <BlogTeasers posts={blog.items} />
     </>
   );

@@ -15,6 +15,8 @@ export interface BrowseShelf {
   id: string;
   name: string;
   slug: string;
+  description: string | null;
+  image: string | null;
   products: ProductWithRelations[];
 }
 
@@ -99,6 +101,8 @@ function groupByCategory(
       id: category.id,
       name: category.name,
       slug: category.slug,
+      description: category.description ?? null,
+      image: category.image ?? null,
       products: buckets.get(category.id) ?? [],
     }))
     .filter((shelf) => shelf.products.length > 0);
