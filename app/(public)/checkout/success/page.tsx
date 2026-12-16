@@ -6,7 +6,9 @@ import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { getBuyerOrder, type BuyerOrderDetail } from '@/lib/queries/orders';
 import { DeliveryNotice } from '@/components/checkout/DeliveryNotice';
 import { UpiPaymentBox } from '@/components/checkout/UpiPaymentBox';
+import { WhatsAppButton } from '@/components/share/WhatsAppButton';
 import { noIndexMetadata } from '@/lib/seo';
+import { orderReference } from '@/lib/whatsapp';
 import { formatPrice } from '@/lib/utils';
 
 export const metadata: Metadata = noIndexMetadata(
@@ -151,6 +153,26 @@ export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
                 <p className="mt-3 text-xs text-ink-mute">
                   Payment: {order.payment_method.toUpperCase()} · Pay on delivery
                 </p>
+              )}
+
+              {order.seller?.whatsapp_number && (
+                <div className="mt-4 border-t border-stone-200 pt-3">
+                  <WhatsAppButton
+                    phone={order.seller.whatsapp_number}
+                    message={[
+                      `Hello ${order.seller.store_name},`,
+                      `I have a question about my order ${orderReference(order.id)} on Tijaaret.`,
+                      '',
+                      ...order.items.map(
+                        (item) => `${item.qty} × ${item.product?.name ?? 'Item'}`,
+                      ),
+                      '',
+                      `Total: ${formatPrice(order.total)}`,
+                    ].join('\n')}
+                    label="Send order details on WhatsApp"
+                    className="w-full sm:w-auto"
+                  />
+                </div>
               )}
             </div>
           </section>

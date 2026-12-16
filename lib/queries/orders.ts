@@ -47,7 +47,7 @@ export interface BuyerOrderDetail {
   tracking_url: string | null;
   address: Record<string, string | undefined> | null;
   created_at: string;
-  seller: { store_name: string; store_slug: string } | null;
+  seller: { store_name: string; store_slug: string; whatsapp_number: string | null } | null;
   items: BuyerOrderItemRow[];
 }
 
@@ -80,7 +80,7 @@ export async function getBuyerOrder(
        payment_verified_at, payment_note,
        delivery_method, delivery_charge, pickup_address, pickup_phone,
        tracking_courier, tracking_number, tracking_url,
-       seller:sellers!orders_seller_id_fkey ( store_name, store_slug ),
+       seller:sellers!orders_seller_id_fkey ( store_name, store_slug, whatsapp_number ),
        items:order_items ( id, qty, price, product:products!order_items_product_id_fkey ( id, name, slug, images ) )`,
     )
     .eq('id', orderId)

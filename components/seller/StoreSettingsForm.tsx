@@ -60,6 +60,8 @@ export function StoreSettingsForm({
     String(Number(seller.shipping_rate_1000_plus ?? 0)),
   );
 
+  const [whatsappNumber, setWhatsappNumber] = useState(seller.whatsapp_number ?? '');
+
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
@@ -123,6 +125,7 @@ export function StoreSettingsForm({
           shipping100To499: Number(shipping100To499) || 0,
           shipping500To999: Number(shipping500To999) || 0,
           shipping1000Plus: Number(shipping1000Plus) || 0,
+          whatsappNumber,
         });
 
         if (!result.ok) {
@@ -262,7 +265,27 @@ export function StoreSettingsForm({
               maxLength={20}
             />
           </div>
-        </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="whatsappNumber" className="label">
+              WhatsApp number for orders <span className="font-normal text-ink-mute">(optional)</span>
+            </label>
+            <input
+              id="whatsappNumber"
+              type="tel"
+              inputMode="tel"
+              value={whatsappNumber}
+              onChange={(event) => setWhatsappNumber(event.target.value)}
+              className="input sm:max-w-md"
+              placeholder="919876543210"
+              maxLength={20}
+              autoComplete="tel"
+            />
+            <p className="mt-1 text-xs leading-relaxed text-ink-mute">
+              Buyers see a &ldquo;Send order on WhatsApp&rdquo; button on their order page that opens
+              a chat with the order details pre-filled. Include country code (91 for India). This is
+              a free click-to-chat link — not an automated WhatsApp API.
+            </p>
+          </div>        </div>
       </section>
 
       <section className="card p-6">

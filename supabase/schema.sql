@@ -106,6 +106,8 @@ create table if not exists public.sellers (
               constraint sellers_shipping_rate_500_999_check check (shipping_rate_500_999 >= 0),
   shipping_rate_1000_plus numeric(10,2) not null default 0
               constraint sellers_shipping_rate_1000_plus_check check (shipping_rate_1000_plus >= 0),
+  -- Seller WhatsApp number for free click-to-chat order messages (private to anon).
+  whatsapp_number text,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   constraint sellers_slug_format check (store_slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
@@ -476,7 +478,16 @@ alter table public.sellers
   add column if not exists shipping_rate_under_100 numeric(10,2) not null default 0,
   add column if not exists shipping_rate_100_499   numeric(10,2) not null default 0,
   add column if not exists shipping_rate_500_999   numeric(10,2) not null default 0,
-  add column if not exists shipping_rate_1000_plus numeric(10,2) not null default 0;
+  add column if not exists shipping_rate_1000_plus numeric(10,2) not null default 0,
+  add column if not exists whatsapp_number          text;
+
+do $$
+begin
+  alter table public.sellers
+    add constraint sellers_whatsapp_number_length
+    check (whatsapp_number is null or char_length(whatsapp_number) between 10 and 20);
+exception when duplicate_object then null;
+end $$;
 
 do $$
 begin

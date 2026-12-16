@@ -10,6 +10,8 @@ import { statusLabelFor } from '@/lib/order-flow';
 import { ReviewToggle } from '@/components/reviews/ReviewToggle';
 import { DeliveryNotice } from '@/components/checkout/DeliveryNotice';
 import { UpiPaymentBox } from '@/components/checkout/UpiPaymentBox';
+import { WhatsAppButton } from '@/components/share/WhatsAppButton';
+import { orderReference } from '@/lib/whatsapp';
 
 export const metadata: Metadata = noIndexMetadata(
   'Order details',
@@ -34,6 +36,15 @@ export default async function BuyerOrderDetailPage({ params }: PageProps) {
 
   const reviewed = await getReviewedProductIds(db, user.id);
   const delivered = order.status === 'delivered';
+  const sellerWhatsappMessage = [
+    `Hello ${order.seller?.store_name ?? 'there'},`,
+    `I have a question about my order ${orderReference(order.id)} on Tijaaret.`,
+    '',
+    ...order.items.map((item) => `${item.qty} × ${item.product?.name ?? 'Item'}`),
+    '',
+    `Total: ${formatPrice(order.total)}`,
+    `Payment: ${order.payment_method === 'upi' ? 'UPI' : 'Cash on Delivery'}`,
+  ].join('\n');
 
   return (
     <div className="max-w-3xl">
@@ -147,6 +158,23 @@ export default async function BuyerOrderDetailPage({ params }: PageProps) {
           <span className="text-lg font-bold text-ink">{formatPrice(order.total)}</span>
         </div>
       </div>
+
+      {order.seller?.whatsapp_number && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3">
+          <div>
+            <p className="text-sm font-semibold text-ink">Questions about this order?</p>
+            <p className="text-xs text-ink-mute">
+              Message {order.seller.store_name} on WhatsApp — order details are pre-filled.
+            </p>
+          </div>
+          <WhatsAppButton
+            phone={order.seller.whatsapp_number}
+            message={sellerWhatsappMessage}
+            label="Message seller on WhatsApp"
+            className="w-full sm:w-auto"
+          />
+        </div>
+      )}
 
       {order.payment_method === 'upi' && (
         <div className="mt-6">

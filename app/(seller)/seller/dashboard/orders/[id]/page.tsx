@@ -11,7 +11,9 @@ import { OrderFulfilmentActions } from '@/components/seller/OrderFulfilmentActio
 import { OrderProgress } from '@/components/seller/OrderProgress';
 import { OrderTrackingForm } from '@/components/seller/OrderTrackingForm';
 import { PaymentVerificationBox } from '@/components/seller/PaymentVerificationBox';
+import { WhatsAppButton } from '@/components/share/WhatsAppButton';
 import { isUpiPaymentPending, statusLabelFor } from '@/lib/order-flow';
+import { orderReference } from '@/lib/whatsapp';
 import type { DeliveryMethod, OrderStatus } from '@/lib/types';
 
 export const metadata: Metadata = noIndexMetadata(
@@ -49,6 +51,15 @@ export default async function SellerOrderDetailPage({ params }: PageProps) {
 
   const address = order.address;
   const buyerPhone = address?.phone ?? order.pickup_phone ?? null;
+  const buyerWhatsappMessage = [
+    `Hello ${address?.full_name ?? 'there'},`,
+    `Update about your order ${orderReference(order.id)} from ${seller.store_name} on Tijaaret.`,
+    `Status: ${statusLabelFor(status, method)}`,
+    '',
+    ...order.items.map((item) => `${item.qty} × ${item.product?.name ?? 'Item'}`),
+    '',
+    `Total: ${formatPrice(order.total)}`,
+  ].join('\n');
 
   return (
     <div className="space-y-6">
@@ -276,6 +287,18 @@ export default async function SellerOrderDetailPage({ params }: PageProps) {
               ? 'Payment: UPI — verify the Direct UPI payment card above before confirming this order.'
               : 'Payment: COD — collect the amount on delivery.'}
           </p>
+
+          {buyerPhone && (
+            <div className="mt-4 border-t border-stone-200 pt-4">
+              <p className="text-xs text-ink-mute">Send the order details to the buyer on WhatsApp:</p>
+              <WhatsAppButton
+                phone={buyerPhone}
+                message={buyerWhatsappMessage}
+                label="Message buyer on WhatsApp"
+                className="mt-2 w-full sm:w-auto"
+              />
+            </div>
+          )}
         </section>
       </div>
 

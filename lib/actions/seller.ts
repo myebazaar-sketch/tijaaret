@@ -24,6 +24,7 @@ import { needsLocalDetails } from '@/lib/local';
 import { sellerHasListingAddress } from '@/lib/used';
 import { SELLER_TRANSITIONS } from '@/lib/order-flow';
 import { isValidUpiId, normalizeUpiId } from '@/lib/payments';
+import { normalizeWhatsAppPhone } from '@/lib/whatsapp';
 import { plainTextFromHtml, sanitizeProductHtml } from '@/lib/rich-text';
 import { slugify } from '@/lib/utils';
 import { parseYouTubeId, youtubeWatchUrl } from '@/lib/youtube';
@@ -265,6 +266,8 @@ const settingsSchema = storeSchema
     shipping100To499: z.coerce.number().min(0).max(100000).optional().default(0),
     shipping500To999: z.coerce.number().min(0).max(100000).optional().default(0),
     shipping1000Plus: z.coerce.number().min(0).max(100000).optional().default(0),
+    // Optional WhatsApp number for order click-to-chat.
+    whatsappNumber: z.string().trim().max(20).optional().default(''),
   });
 
 export async function updateStoreSettings(
@@ -290,6 +293,16 @@ export async function updateStoreSettings(
       ok: false,
       error: 'Enter a valid UPI ID like yourname@bank before enabling direct UPI.',
       fieldErrors: { upiId: 'Example: store@okhdfcbank' },
+    };
+  }
+
+  const rawWhatsapp = data.whatsappNumber.trim();
+  const whatsappNumber = rawWhatsapp ? normalizeWhatsAppPhone(rawWhatsapp) : null;
+  if (rawWhatsapp && !whatsappNumber) {
+    return {
+      ok: false,
+      error: 'Enter a valid WhatsApp number like 919876543210 (10-digit Indian number or with +91).',
+      fieldErrors: { whatsappNumber: 'Example: 919876543210' },
     };
   }
   if (upiId && !isValidUpiId(upiId)) {
@@ -329,6 +342,7 @@ export async function updateStoreSettings(
       shipping_rate_100_499: data.shipping100To499,
       shipping_rate_500_999: data.shipping500To999,
       shipping_rate_1000_plus: data.shipping1000Plus,
+      whatsapp_number: whatsappNumber,
       ...(data.logo ? { logo: data.logo } : {}),
       ...(data.banner ? { banner: data.banner } : {}),
     })
@@ -347,6 +361,13 @@ export async function updateStoreSettings(
         ok: false,
         error:
           'Seller shipping slabs are not enabled on this database yet. Apply supabase/seller-shipping-slabs.sql and try again.',
+      };
+    }
+    if (error.code === '42703' && /whatsapp_number/i.test(error.message)) {
+      return {
+        ok: false,
+        error:
+          'WhatsApp order messages are not enabled on this database yet. Apply supabase/seller-whatsapp.sql and try again.',
       };
     }
     return { ok: false, error: error.message };

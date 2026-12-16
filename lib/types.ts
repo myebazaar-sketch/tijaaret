@@ -117,6 +117,8 @@ export interface Seller {
   shipping_rate_100_499: number | string;
   shipping_rate_500_999: number | string;
   shipping_rate_1000_plus: number | string;
+  /** WhatsApp number for order chat (stored as 91XXXXXXXXXX). */
+  whatsapp_number: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -522,6 +524,8 @@ export interface StoreSettingsInput {
   shipping100To499: number;
   shipping500To999: number;
   shipping1000Plus: number;
+  /** WhatsApp number for order chat (optional). */
+  whatsappNumber: string;
 }
 
 /* -------------------------------------------------------------------------- */

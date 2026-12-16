@@ -82,6 +82,8 @@ and `.vercel/`. **Never commit real keys.**
      `supabase/seller-payments.sql` once.
    - Seller cart-value shipping slabs (Store settings → Shipping charges)? Also run
      `supabase/seller-shipping-slabs.sql` once.
+   - Free WhatsApp order messages (seller WhatsApp number)? Also run
+     `supabase/seller-whatsapp.sql` once.
 4. **Storage** — the script creates `product-images`, `seller-assets` and `avatars`
    (public read, owner-scoped writes). Confirm all three exist.
 5. **Authentication → Providers**
