@@ -75,7 +75,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     absoluteTitle: seoTitle || fallbackTitle,
     description,
     path: `/product/${product.slug}`,
-    image: product.images[0] ?? youtubeThumbnailUrl(product.video_url),
+    // Dedicated 1200×630 PNG card: WhatsApp does not reliably render raw
+    // storage images of arbitrary aspect ratio in link previews.
+    image: `/api/og/product/${product.slug}`,
     type: 'website',
     keywords: keywords.length > 0 ? keywords : undefined,
     modifiedTime: product.updated_at,

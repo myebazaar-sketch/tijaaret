@@ -253,11 +253,52 @@ export function ShareButton({
     setInstaHelp(true);
   }
 
-  function handleNetwork(key: NetworkKey) {
+  async function shareImageToWhatsApp(): Promise<'done' | 'cancelled' | 'unavailable'> {
+    if (!image) return 'unavailable';
+    if (
+      typeof navigator === 'undefined' ||
+      typeof navigator.share !== 'function' ||
+      typeof navigator.canShare !== 'function'
+    ) {
+      return 'unavailable';
+    }
+
+    try {
+      const response = await fetch(image, { mode: 'cors', credentials: 'omit' });
+      if (!response.ok) return 'unavailable';
+
+      const blob = await response.blob();
+      if (!blob.type.startsWith('image/')) return 'unavailable';
+
+      const extension = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+      const safeTitle = title.replace(/[^a-zA-Z0-9\s-]/g, '').trim().slice(0, 40) || 'product';
+      const file = new File([blob], `${safeTitle}.${extension}`, { type: blob.type });
+
+      if (!navigator.canShare({ files: [file] })) return 'unavailable';
+
+      await navigator.share({ files: [file], title, text: `${title}\n${blurb}\n${url}` });
+      return 'done';
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return 'cancelled';
+      return 'unavailable';
+    }
+  }
+
+  async function handleNetwork(key: NetworkKey) {
     if (key === 'instagram') {
       void shareInstagram();
       return;
     }
+
+    if (key === 'whatsapp') {
+      const result = await shareImageToWhatsApp();
+      if (result === 'done') {
+        setOpen(false);
+        return;
+      }
+      if (result === 'cancelled') return;
+    }
+
     openPopup(shareHref(key, url, title, blurb, image ?? ''));
   }
 
@@ -324,7 +365,7 @@ export function ShareButton({
                 <button
                   key={network.key}
                   type="button"
-                  onClick={() => handleNetwork(network.key)}
+                  onClick={() => void handleNetwork(network.key)}
                   className="flex flex-col items-center gap-1.5 rounded-xl px-1 py-2 text-center transition-colors hover:bg-stone-50"
                 >
                   <span
