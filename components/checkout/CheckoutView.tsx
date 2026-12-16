@@ -7,12 +7,13 @@
  * never a fresh local state. Empty cart => redirect back to /cart.
  */
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { DeliveryOptions } from '@/components/cart/DeliveryOptions';
 import { placeOrder } from '@/lib/actions/orders';
+import { getSellerPaymentOptions } from '@/lib/actions/payments';
 import { formatPrice } from '@/lib/utils';
 import type { Address } from '@/lib/types';
 
@@ -33,6 +34,8 @@ interface AddressForm {
   state: string;
   pincode: string;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function CheckoutView({
   signedIn,
@@ -70,6 +73,38 @@ export function CheckoutView({
   const [submitting, setSubmitting] = useState(false);
   const [placed, setPlaced] = useState(false);
 
+  // Which stores accept direct UPI (boolean only — the UPI ID is snapshotted
+  // onto the order server-side at placement time).
+  const [upiSellers, setUpiSellers] = useState<Record<string, boolean>>({});
+  const [payMethods, setPayMethods] = useState<Record<string, 'cod' | 'upi'>>({});
+
+  const sellerKey = useMemo(
+    () =>
+      [...new Set(groups.map((group) => group.sellerId).filter((id) => UUID.test(id)))]
+        .sort()
+        .join(','),
+    [groups],
+  );
+  const sellerIds = useMemo(() => (sellerKey ? sellerKey.split(',') : []), [sellerKey]);
+
+  useEffect(() => {
+    if (!signedIn || sellerIds.length === 0) return;
+
+    let active = true;
+    getSellerPaymentOptions(sellerIds)
+      .then((result) => {
+        if (!active || !result.ok) return;
+        setUpiSellers((current) => ({ ...current, ...result.data }));
+      })
+      .catch(() => {
+        /* checkout still works with Cash on Delivery */
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [signedIn, sellerIds]);
+
   const undeliverable = groups.filter((group) => !group.deliverable);
 
   /* Empty cart (including a direct visit to /checkout) => back to the cart.
@@ -102,6 +137,14 @@ export function CheckoutView({
     .filter((group) => group.sellerId)
     .map((group) => ({ seller_id: group.sellerId, method: group.method }));
 
+  /** One payment choice per seller: COD or direct UPI (each seller paid separately). */
+  const payments = groups
+    .filter((group) => UUID.test(group.sellerId))
+    .map((group) => ({
+      seller_id: group.sellerId,
+      method: (payMethods[group.sellerId] ?? 'cod') as 'cod' | 'upi',
+    }));
+
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting || items.length === 0) return;
@@ -115,6 +158,7 @@ export function CheckoutView({
         items: items.map((item) => ({ product_id: item.product_id, qty: item.qty })),
         address: form,
         paymentMethod: 'cod',
+        payments,
         delivery,
         saveAddress,
       });
@@ -199,6 +243,58 @@ export function CheckoutView({
                 onChange={(method) => setDeliveryMethod(group.sellerId, method)}
                 idPrefix={`checkout-delivery-${group.sellerId}`}
               />
+            </div>
+
+            <div className="border-t border-stone-200 px-4 py-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-mute">
+                Payment · {group.storeName}
+              </p>
+
+              {upiSellers[group.sellerId] ? (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {(['cod', 'upi'] as const).map((method) => {
+                    const active = (payMethods[group.sellerId] ?? 'cod') === method;
+                    return (
+                      <label
+                        key={method}
+                        className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-xs transition-colors ${
+                          active
+                            ? 'border-brand-500 bg-brand-50/50'
+                            : 'border-stone-200 hover:bg-stone-50'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name={`payment-${group.sellerId}`}
+                          value={method}
+                          checked={active}
+                          onChange={() =>
+                            setPayMethods((current) => ({
+                              ...current,
+                              [group.sellerId]: method,
+                            }))
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>
+                          <span className="block font-semibold text-ink">
+                            {method === 'cod' ? 'Cash on Delivery' : 'Direct UPI'}
+                          </span>
+                          <span className="mt-0.5 block leading-relaxed text-ink-mute">
+                            {method === 'cod'
+                              ? 'Pay when the order reaches you.'
+                              : `Pay ${group.storeName} directly by UPI ID / QR after placing the order.`}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="mt-1 text-xs text-ink-mute">
+                  Cash on Delivery — this store does not accept direct UPI yet.
+                </p>
+              )}
             </div>
           </section>
         ))}
@@ -446,18 +542,12 @@ export function CheckoutView({
 
           <section className="card mt-4 p-5">
             <h2 className="text-base font-bold text-ink">Payment</h2>
-            <label className="mt-3 flex items-start gap-3 rounded-lg border border-brand-200 bg-brand-50 p-3">
-              <input type="radio" name="payment" value="cod" defaultChecked className="mt-1" />
-              <span>
-                <span className="block text-sm font-semibold text-ink">Cash on Delivery</span>
-                <span className="block text-xs text-ink-mute">
-                  Pay the courier when your order arrives.
-                </span>
-              </span>
-            </label>
-            <p className="mt-3 text-xs text-ink-mute">
-              Online payments (UPI / card) will be enabled soon. Your order is recorded as
-              &ldquo;pending&rdquo; until the seller confirms it.
+            <p className="mt-2 text-xs leading-relaxed text-ink-mute">
+              Choose Cash on Delivery or Direct UPI for each store in its section above. With
+              Direct UPI the money goes straight to that store&apos;s own UPI account — if your
+              cart has items from two stores, you will make two separate UPI payments, one per
+              store order. Your order is recorded as &ldquo;pending&rdquo; until the seller
+              confirms it.
             </p>
           </section>
 

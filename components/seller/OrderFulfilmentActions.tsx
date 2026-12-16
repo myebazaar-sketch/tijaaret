@@ -24,6 +24,8 @@ interface OrderFulfilmentActionsProps {
   deliveryMethod: DeliveryMethod | null;
   /** `inline` = compact buttons for a list row, `panel` = detail page. */
   variant?: 'inline' | 'panel';
+  /** True for a UPI order whose payment is not verified yet. */
+  paymentPending?: boolean;
   className?: string;
 }
 
@@ -32,6 +34,7 @@ export function OrderFulfilmentActions({
   status,
   deliveryMethod,
   variant = 'inline',
+  paymentPending = false,
   className = '',
 }: OrderFulfilmentActionsProps) {
   const router = useRouter();
@@ -157,8 +160,13 @@ export function OrderFulfilmentActions({
           <button
             type="button"
             onClick={() => move(next)}
-            disabled={pending}
+            disabled={pending || paymentPending}
             className={primaryClasses}
+            title={
+              paymentPending
+                ? 'Verify the buyer’s UPI payment before confirming this order.'
+                : undefined
+            }
           >
             {pending ? 'Saving…' : nextLabel}
           </button>
@@ -196,6 +204,12 @@ export function OrderFulfilmentActions({
           </>
         )}
       </div>
+
+      {paymentPending && (
+        <p className="text-xs font-medium text-gold-800">
+          Verify the buyer’s UPI payment before confirming this order.
+        </p>
+      )}
 
       {confirmCancel && (
         <p className="text-xs text-red-700">

@@ -27,7 +27,12 @@ import {
   type DeliveryMethod,
 } from '@/lib/cart';
 import { citiesMatch } from '@/lib/local';
-import type { ActionResult, LocalDeliveryType, SellingType } from '@/lib/types';
+import type {
+  ActionResult,
+  LocalDeliveryType,
+  PaymentMethod,
+  SellingType,
+} from '@/lib/types';
 
 /* -------------------------------------------------------------------------- */
 /*  Validation                                                               */
@@ -57,7 +62,18 @@ const placeOrderSchema = z.object({
     )
     .min(1, 'Your cart is empty.'),
   address: addressSchema,
+  /** Legacy single choice; `payments` below overrides it per store. */
   paymentMethod: z.enum(['cod', 'upi', 'card', 'netbanking']).default('cod'),
+  /** One payment choice per seller group: Cash on Delivery or direct UPI. */
+  payments: z
+    .array(
+      z.object({
+        seller_id: z.string().uuid(),
+        method: z.enum(['cod', 'upi']),
+      }),
+    )
+    .max(20)
+    .optional(),
   /** One choice per store; the server re-checks it and prices it itself. */
   delivery: z
     .array(
@@ -78,6 +94,16 @@ export type PlaceOrderInput = z.input<typeof placeOrderSchema>;
 function toMoney(value: number | string): number {
   const amount = Number(value);
   return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
+}
+
+/** True when the write failed only because supabase/seller-payments.sql is not applied. */
+function missingPaymentColumns(error: { code?: string; message?: string } | null): boolean {
+  return Boolean(
+    error?.code === '42703' &&
+      /(payment_status|payment_utr|payment_submitted_at|payment_verified_at|payment_note|seller_upi_id|seller_upi_name)/i.test(
+        error.message ?? '',
+      ),
+  );
 }
 
 interface ProductRow {
@@ -274,6 +300,87 @@ export async function placeOrder(
     delivery.map((choice) => [choice.seller_id, choice.method]),
   );
 
+  // Per-seller payment choice. A multi-seller cart therefore becomes one order
+  // per seller, each paid separately (each seller has its own UPI account).
+  const requestedPayment = new Map<string, 'cod' | 'upi'>(
+    (parsed.data.payments ?? []).map((choice) => [choice.seller_id, choice.method]),
+  );
+
+  // Snapshot each store's UPI setup once. If the migration has not been
+  // applied yet, degrade to COD-only rather than breaking checkout.
+  const sellerInfo = new Map<
+    string,
+    { store_name: string; accept_upi: boolean; upi_id: string | null }
+  >();
+  const { data: sellerRows, error: sellerError } = await db
+    .from('sellers')
+    .select('id, store_name, accept_upi, upi_id')
+    .in('id', [...groups.keys()]);
+
+  if (sellerError?.code === '42703') {
+    const { data: legacyRows } = await db
+      .from('sellers')
+      .select('id, store_name')
+      .in('id', [...groups.keys()]);
+    for (const row of (legacyRows ?? []) as { id: string; store_name: string }[]) {
+      sellerInfo.set(row.id, {
+        store_name: row.store_name,
+        accept_upi: false,
+        upi_id: null,
+      });
+    }
+  } else if (sellerError) {
+    console.error('[orders.placeOrder] seller lookup failed:', sellerError.message);
+    return { ok: false, error: 'We could not load the store payment details. Please try again.' };
+  } else {
+    for (const row of (sellerRows ?? []) as {
+      id: string;
+      store_name: string;
+      accept_upi: boolean | null;
+      upi_id: string | null;
+    }[]) {
+      sellerInfo.set(row.id, {
+        store_name: row.store_name,
+        accept_upi: Boolean(row.accept_upi),
+        upi_id: row.upi_id,
+      });
+    }
+  }
+
+  // Resolve and validate every seller's payment choice BEFORE inserting any
+  // order, so a second seller not accepting UPI cannot leave the first order
+  // half-created.
+  const resolvedPayments = new Map<
+    string,
+    { method: PaymentMethod; upiId: string | null; upiName: string | null }
+  >();
+  for (const sellerId of groups.keys()) {
+    const seller = sellerInfo.get(sellerId);
+    const paymentChoice =
+      requestedPayment.get(sellerId) ?? (paymentMethod === 'upi' ? 'upi' : undefined);
+    const orderPaymentMethod: PaymentMethod = paymentChoice ?? paymentMethod;
+
+    if (orderPaymentMethod === 'upi') {
+      if (!seller?.accept_upi || !seller.upi_id) {
+        return {
+          ok: false,
+          error: `${seller?.store_name ?? 'This store'} does not accept direct UPI payments right now. Choose Cash on Delivery or remove their items.`,
+        };
+      }
+      resolvedPayments.set(sellerId, {
+        method: orderPaymentMethod,
+        upiId: seller.upi_id,
+        upiName: seller.store_name,
+      });
+    } else {
+      resolvedPayments.set(sellerId, {
+        method: orderPaymentMethod,
+        upiId: null,
+        upiName: null,
+      });
+    }
+  }
+
   const orderIds: string[] = [];
   let overallTotal = 0;
 
@@ -284,13 +391,7 @@ export async function placeOrder(
     if (choice && !isDeliveryMethodAvailable(choice, options)) {
       // The store changed what it offers after the item went into the cart.
       // Name the store so the buyer knows which delivery section to look at.
-      const { data: store } = await db
-        .from('sellers')
-        .select('store_name')
-        .eq('id', sellerId)
-        .maybeSingle();
-
-      const storeName = (store as { store_name: string } | null)?.store_name ?? 'This store';
+      const storeName = sellerInfo.get(sellerId)?.store_name ?? 'This store';
 
       return {
         ok: false,
@@ -326,6 +427,16 @@ export async function placeOrder(
     const deliveryCharge = deliveryChargeFor(method, options);
     const total = Math.round((group.subtotal + deliveryCharge) * 100) / 100;
 
+    // Payment for this seller's slice, already validated above.
+    const resolvedPayment = resolvedPayments.get(sellerId) ?? {
+      method: 'cod' as PaymentMethod,
+      upiId: null,
+      upiName: null,
+    };
+    const orderPaymentMethod = resolvedPayment.method;
+    const sellerUpiId = resolvedPayment.upiId;
+    const sellerUpiName = resolvedPayment.upiName;
+
     // The pickup point is snapshotted: editing the listing later must not
     // rewrite an order that has already been placed.
     const pickupSource =
@@ -333,38 +444,61 @@ export async function placeOrder(
     const pickupAddress = method === 'pickup' ? (pickupSource?.local_address ?? null) : null;
     const pickupPhone = method === 'pickup' ? (pickupSource?.local_phone ?? null) : null;
 
-    const { data: order, error: orderError } = await db
-      .from('orders')
-      .insert({
-        buyer_id: user.id,
-        seller_id: sellerId,
-        total,
-        status: 'pending',
-        payment_method: paymentMethod,
-        delivery_method: method,
-        delivery_charge: deliveryCharge,
-        pickup_address: pickupAddress,
-        pickup_phone: pickupPhone,
-        address: {
-          full_name: address.full_name,
-          phone: address.phone,
-          line1: address.line1,
-          line2: address.line2 ?? '',
-          city: address.city,
-          state: address.state,
-          pincode: address.pincode,
-          country: address.country ?? 'India',
-        },
-      })
-      .select('id')
-      .single();
+    const orderPayload = {
+      buyer_id: user.id,
+      seller_id: sellerId,
+      total,
+      status: 'pending',
+      payment_method: orderPaymentMethod,
+      payment_status: 'unpaid',
+      seller_upi_id: sellerUpiId,
+      seller_upi_name: sellerUpiName,
+      delivery_method: method,
+      delivery_charge: deliveryCharge,
+      pickup_address: pickupAddress,
+      pickup_phone: pickupPhone,
+      address: {
+        full_name: address.full_name,
+        phone: address.phone,
+        line1: address.line1,
+        line2: address.line2 ?? '',
+        city: address.city,
+        state: address.state,
+        pincode: address.pincode,
+        country: address.country ?? 'India',
+      },
+    };
+
+    let order: { id: string } | null = null;
+    let orderError: { code?: string; message?: string } | null = null;
+    const firstInsert = await db.from('orders').insert(orderPayload).select('id').single();
+    order = firstInsert.data as { id: string } | null;
+    orderError = firstInsert.error;
+
+    // Graceful fallback for a database without supabase/seller-payments.sql.
+    if (orderError && missingPaymentColumns(orderError)) {
+      if (orderPaymentMethod === 'upi') {
+        return {
+          ok: false,
+          error:
+            'Direct UPI payments are not enabled yet. Please choose Cash on Delivery or try again later.',
+        };
+      }
+      const legacyPayload: Record<string, unknown> = { ...orderPayload };
+      delete legacyPayload.payment_status;
+      delete legacyPayload.seller_upi_id;
+      delete legacyPayload.seller_upi_name;
+      const retry = await db.from('orders').insert(legacyPayload).select('id').single();
+      order = retry.data as { id: string } | null;
+      orderError = retry.error;
+    }
 
     if (orderError || !order) {
       console.error('[orders.placeOrder] insert order failed:', orderError?.message);
       return { ok: false, error: 'We could not create your order. Please try again.' };
     }
 
-    const orderId = (order as { id: string }).id;
+    const orderId = order.id;
 
     const { error: itemsError } = await db.from('order_items').insert(
       group.lines.map((line) => ({

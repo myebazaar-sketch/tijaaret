@@ -54,6 +54,13 @@ export type OrderStatus =
 
 export type PaymentMethod = 'cod' | 'upi' | 'card' | 'netbanking';
 
+/**
+ * State of a direct-to-seller UPI payment on one seller order.
+ * `unpaid` -> buyer pays the seller's UPI/QR -> `submitted` (UTR entered) ->
+ * seller verifies -> `paid` or `rejected` (buyer can resubmit the UTR).
+ */
+export type PaymentStatus = 'unpaid' | 'submitted' | 'paid' | 'rejected';
+
 export interface Profile {
   id: string;
   role: UserRole;
@@ -89,6 +96,10 @@ export interface Seller {
   default_selling_type: SellingType;
   default_city: string | null;
   default_local_address: string | null;
+  /** Seller's own UPI ID for direct payments (private to logged-out visitors). */
+  upi_id: string | null;
+  /** True when the seller accepts direct UPI payments. */
+  accept_upi: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -185,6 +196,16 @@ export interface Order {
   total: number;
   status: OrderStatus;
   payment_method: PaymentMethod;
+  /** Direct seller UPI state. COD orders stay `unpaid`. */
+  payment_status: PaymentStatus;
+  /** Snapshot of the seller's UPI ID at order time (UPI orders only). */
+  seller_upi_id: string | null;
+  seller_upi_name: string | null;
+  /** Buyer-entered UPI reference once they say they have paid. */
+  payment_utr: string | null;
+  payment_submitted_at: string | null;
+  payment_verified_at: string | null;
+  payment_note: string | null;
   /** Null only for orders placed before delivery methods existed. */
   delivery_method: DeliveryMethod | null;
   delivery_charge: number;
@@ -476,6 +497,9 @@ export interface StoreSettingsInput {
   defaultSellingType: SellingType;
   defaultCity: string;
   defaultLocalAddress: string;
+  /** Direct UPI collection settings. */
+  acceptUpi: boolean;
+  upiId: string;
 }
 
 /* -------------------------------------------------------------------------- */

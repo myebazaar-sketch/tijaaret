@@ -9,6 +9,7 @@ import { noIndexMetadata } from '@/lib/seo';
 import { statusLabelFor } from '@/lib/order-flow';
 import { ReviewToggle } from '@/components/reviews/ReviewToggle';
 import { DeliveryNotice } from '@/components/checkout/DeliveryNotice';
+import { UpiPaymentBox } from '@/components/checkout/UpiPaymentBox';
 
 export const metadata: Metadata = noIndexMetadata(
   'Order details',
@@ -146,6 +147,23 @@ export default async function BuyerOrderDetailPage({ params }: PageProps) {
           <span className="text-lg font-bold text-ink">{formatPrice(order.total)}</span>
         </div>
       </div>
+
+      {order.payment_method === 'upi' && (
+        <div className="mt-6">
+          <UpiPaymentBox
+            orderId={order.id}
+            amount={order.total}
+            upiId={order.seller_upi_id}
+            payeeName={order.seller_upi_name ?? order.seller?.store_name ?? null}
+            storeName={order.seller?.store_name ?? null}
+            status={order.payment_status ?? 'unpaid'}
+            utr={order.payment_utr}
+            submittedAt={order.payment_submitted_at}
+            verifiedAt={order.payment_verified_at}
+            note={order.payment_note}
+          />
+        </div>
+      )}
 
       <DeliveryNotice
         className="mt-6"

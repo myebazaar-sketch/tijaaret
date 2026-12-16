@@ -6,7 +6,7 @@
  * functions, so the rules cannot live there.
  */
 
-import type { DeliveryMethod, OrderStatus } from '@/lib/types';
+import type { DeliveryMethod, OrderStatus, PaymentStatus } from '@/lib/types';
 
 /**
  * The only moves a seller may make. Refunds and reopening a cancelled order
@@ -76,4 +76,27 @@ export function statusLabelFor(status: OrderStatus, method: DeliveryMethod | nul
     if (method === 'local_delivery') return 'Out for delivery';
   }
   return STATUS_LABEL[status];
+}
+
+/** Buyer/seller-facing wording for the direct UPI payment state. */
+export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
+  unpaid: 'Payment pending',
+  submitted: 'Verification pending',
+  paid: 'Payment received',
+  rejected: 'Payment not received',
+};
+
+export function paymentStatusLabel(status: PaymentStatus | string | null | undefined): string {
+  return PAYMENT_STATUS_LABEL[(status ?? 'unpaid') as PaymentStatus] ?? 'Payment pending';
+}
+
+/**
+ * True when a UPI order still needs payment before the seller may confirm it.
+ * COD orders (and any non-UPI method) are never blocked by this.
+ */
+export function isUpiPaymentPending(
+  method: string | null | undefined,
+  status: string | null | undefined,
+): boolean {
+  return method === 'upi' && status !== 'paid';
 }

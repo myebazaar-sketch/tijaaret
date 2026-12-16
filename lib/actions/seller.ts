@@ -23,12 +23,14 @@ import { categoryAllowsUsedItems, getAttributeFields } from '@/lib/catalog';
 import { needsLocalDetails } from '@/lib/local';
 import { sellerHasListingAddress } from '@/lib/used';
 import { SELLER_TRANSITIONS } from '@/lib/order-flow';
+import { isValidUpiId, normalizeUpiId } from '@/lib/payments';
 import { plainTextFromHtml, sanitizeProductHtml } from '@/lib/rich-text';
 import { slugify } from '@/lib/utils';
 import { parseYouTubeId, youtubeWatchUrl } from '@/lib/youtube';
 import type {
   ActionResult,
   OrderStatus,
+  PaymentStatus,
   ProductInput,
   StoreRegisterInput,
   StoreSettingsInput,
@@ -255,6 +257,9 @@ const settingsSchema = storeSchema
     defaultSellingType: z.enum(['all_india', 'local_only']).optional().default('all_india'),
     defaultCity: z.string().trim().max(60).optional().default(''),
     defaultLocalAddress: z.string().trim().max(400).optional().default(''),
+    // Direct UPI collection.
+    acceptUpi: z.boolean().optional().default(false),
+    upiId: z.string().trim().max(100).optional().default(''),
   });
 
 export async function updateStoreSettings(
@@ -272,6 +277,24 @@ export async function updateStoreSettings(
   }
 
   const data = parsed.data;
+
+  // A store can only switch direct UPI on when a valid UPI ID is saved.
+  const upiId = normalizeUpiId(data.upiId);
+  if (data.acceptUpi && !isValidUpiId(upiId)) {
+    return {
+      ok: false,
+      error: 'Enter a valid UPI ID like yourname@bank before enabling direct UPI.',
+      fieldErrors: { upiId: 'Example: store@okhdfcbank' },
+    };
+  }
+  if (upiId && !isValidUpiId(upiId)) {
+    return {
+      ok: false,
+      error: 'Enter a valid UPI ID like yourname@bank.',
+      fieldErrors: { upiId: 'Example: store@okhdfcbank' },
+    };
+  }
+
   const db = await createSupabaseServerClient();
   /*
    * The pickup address is kept even when the default selling type is
@@ -295,12 +318,23 @@ export async function updateStoreSettings(
       gst: data.gst || null,
       fssai: data.fssai || null,
       ...localDefaults,
+      upi_id: upiId || null,
+      accept_upi: data.acceptUpi,
       ...(data.logo ? { logo: data.logo } : {}),
       ...(data.banner ? { banner: data.banner } : {}),
     })
     .eq('id', seller.id);
 
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    if (error.code === '42703' && /(upi_id|accept_upi)/i.test(error.message)) {
+      return {
+        ok: false,
+        error:
+          'Direct UPI payments are not enabled on this database yet. Apply supabase/seller-payments.sql and try again.',
+      };
+    }
+    return { ok: false, error: error.message };
+  }
 
   // The contact number lives on the profile, not on the store: buyers never see
   // it and other sellers cannot read it (RLS keeps profiles private).
@@ -906,23 +940,61 @@ export async function updateSellerOrderStatus(
 
   const db = await createSupabaseServerClient();
 
-  const { data: current, error: readError } = await db
+  type OrderPaymentRow = {
+    status: OrderStatus;
+    payment_method?: string | null;
+    payment_status?: string | null;
+  };
+
+  let current: OrderPaymentRow | null = null;
+  let readError: { code?: string; message?: string } | null = null;
+
+  const firstRead = await db
     .from('orders')
-    .select('id, status')
+    .select('id, status, payment_method, payment_status')
     .eq('id', parsed.data.orderId)
     .eq('seller_id', seller.id)
     .maybeSingle();
+  current = (firstRead.data as OrderPaymentRow | null) ?? null;
+  readError = firstRead.error;
 
-  if (readError) return { ok: false, error: readError.message };
+  // Before supabase/seller-payments.sql is applied, keep fulfilment working.
+  if (readError?.code === '42703') {
+    const fallbackRead = await db
+      .from('orders')
+      .select('id, status, payment_method')
+      .eq('id', parsed.data.orderId)
+      .eq('seller_id', seller.id)
+      .maybeSingle();
+    current = (fallbackRead.data as OrderPaymentRow | null) ?? null;
+    readError = fallbackRead.error;
+  }
+
+  if (readError) return { ok: false, error: readError.message ?? 'Could not load that order.' };
   if (!current) return { ok: false, error: 'That order is not part of your store.' };
 
-  const from = (current as { status: OrderStatus }).status;
+  const orderRow: OrderPaymentRow = current;
+  const from = orderRow.status;
   const allowed = SELLER_TRANSITIONS[from] ?? [];
 
   if (!allowed.includes(parsed.data.status)) {
     return {
       ok: false,
       error: `An order that is “${from}” cannot be moved to “${parsed.data.status}”.`,
+    };
+  }
+
+  // Direct UPI orders cannot be fulfilled until the seller has verified the
+  // payment (cancelling is still allowed).
+  if (
+    parsed.data.status !== 'cancelled' &&
+    orderRow.payment_method === 'upi' &&
+    orderRow.payment_status !== 'paid'
+  ) {
+    return {
+      ok: false,
+      error:
+        'The buyer’s UPI payment has not been verified yet. Mark the payment received first, then confirm this order.',
     };
   }
 
@@ -944,6 +1016,101 @@ export async function updateSellerOrderStatus(
   after(() => emailOrderStatus(parsed.data.orderId, parsed.data.status));
 
   return { ok: true, data: { status: parsed.data.status } };
+}
+
+const verifyPaymentSchema = z.object({
+  orderId: z.string().uuid('That order is not valid.'),
+  decision: z.enum(['paid', 'rejected']),
+  note: z.string().trim().max(300).optional().default(''),
+});
+
+/**
+ * Marks a direct UPI payment as received (or rejects the buyer's reference).
+ *
+ * Only the seller who owns the order can call this, and the database trigger
+ * re-checks that the order is a UPI order and that the transition is valid.
+ * Confirming the order is blocked in `updateSellerOrderStatus` until this is
+ * done.
+ */
+export async function verifyUpiPayment(
+  orderId: string,
+  decision: 'paid' | 'rejected',
+  note?: string,
+): Promise<ActionResult<{ status: PaymentStatus }>> {
+  if (!isSupabaseConfigured) return NOT_CONNECTED;
+
+  const seller = await getCurrentSeller();
+  if (!seller) return { ok: false, error: 'No store found for this account.' };
+
+  const parsed = verifyPaymentSchema.safeParse({ orderId, decision, note });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? 'That update is not valid.' };
+  }
+
+  const db = await createSupabaseServerClient();
+  const { data: current, error: readError } = await db
+    .from('orders')
+    .select('id, payment_method, payment_status')
+    .eq('id', parsed.data.orderId)
+    .eq('seller_id', seller.id)
+    .maybeSingle();
+
+  if (readError) {
+    if (readError.code === '42703') {
+      return {
+        ok: false,
+        error:
+          'Direct UPI payments are not enabled on this database yet. Apply supabase/seller-payments.sql and try again.',
+      };
+    }
+    return { ok: false, error: readError.message };
+  }
+  if (!current) return { ok: false, error: 'That order is not part of your store.' };
+
+  const order = current as { payment_method: string; payment_status: PaymentStatus };
+  if (order.payment_method !== 'upi') {
+    return { ok: false, error: 'This order is paid by Cash on Delivery — no UPI verification is needed.' };
+  }
+
+  if (parsed.data.decision === 'paid' && order.payment_status === 'paid') {
+    return { ok: true, data: { status: 'paid' } };
+  }
+
+  if (
+    parsed.data.decision === 'paid' &&
+    !['unpaid', 'submitted', 'rejected'].includes(order.payment_status)
+  ) {
+    return { ok: false, error: 'This payment cannot be marked received right now.' };
+  }
+
+  if (
+    parsed.data.decision === 'rejected' &&
+    !['submitted', 'paid'].includes(order.payment_status)
+  ) {
+    return { ok: false, error: 'Only a submitted or received payment can be rejected.' };
+  }
+
+  const { error } = await db
+    .from('orders')
+    .update({
+      payment_status: parsed.data.decision,
+      payment_verified_at: new Date().toISOString(),
+      payment_note:
+        parsed.data.note || (parsed.data.decision === 'rejected' ? 'Payment not received.' : null),
+    })
+    .eq('id', parsed.data.orderId)
+    .eq('seller_id', seller.id);
+
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath('/seller/dashboard');
+  revalidatePath('/seller/dashboard/orders');
+  revalidatePath(`/seller/dashboard/orders/${parsed.data.orderId}`);
+  revalidatePath('/orders');
+  revalidatePath(`/orders/${parsed.data.orderId}`);
+  revalidatePath('/checkout/success');
+
+  return { ok: true, data: { status: parsed.data.decision } };
 }
 
 /**

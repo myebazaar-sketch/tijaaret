@@ -3,13 +3,14 @@
  */
 
 import type { DbClient } from '@/lib/supabaseServer';
-import type { DeliveryMethod, OrderStatus } from '@/lib/types';
+import type { DeliveryMethod, OrderStatus, PaymentStatus } from '@/lib/types';
 
 export interface BuyerOrderSummary {
   id: string;
   total: number | string;
   status: OrderStatus;
   payment_method: string;
+  payment_status: PaymentStatus;
   /** Drives the delivery-aware wording of the status ("Out for delivery"). */
   delivery_method: DeliveryMethod | null;
   created_at: string;
@@ -29,6 +30,13 @@ export interface BuyerOrderDetail {
   total: number | string;
   status: OrderStatus;
   payment_method: string;
+  payment_status: PaymentStatus;
+  seller_upi_id: string | null;
+  seller_upi_name: string | null;
+  payment_utr: string | null;
+  payment_submitted_at: string | null;
+  payment_verified_at: string | null;
+  payment_note: string | null;
   delivery_method: DeliveryMethod | null;
   delivery_charge: number | string;
   pickup_address: string | null;
@@ -47,7 +55,7 @@ export async function listBuyerOrders(db: DbClient, buyerId: string): Promise<Bu
   const { data, error } = await db
     .from('orders')
     .select(
-      'id, total, status, payment_method, delivery_method, created_at, seller:sellers!orders_seller_id_fkey ( store_name, store_slug ), order_items(count)',
+      'id, total, status, payment_method, payment_status, delivery_method, created_at, seller:sellers!orders_seller_id_fkey ( store_name, store_slug ), order_items(count)',
     )
     .eq('buyer_id', buyerId)
     .order('created_at', { ascending: false });
@@ -67,7 +75,9 @@ export async function getBuyerOrder(
   const { data, error } = await db
     .from('orders')
     .select(
-      `id, total, status, payment_method, address, created_at,
+      `id, total, status, payment_method, payment_status, address, created_at,
+       seller_upi_id, seller_upi_name, payment_utr, payment_submitted_at,
+       payment_verified_at, payment_note,
        delivery_method, delivery_charge, pickup_address, pickup_phone,
        tracking_courier, tracking_number, tracking_url,
        seller:sellers!orders_seller_id_fkey ( store_name, store_slug ),

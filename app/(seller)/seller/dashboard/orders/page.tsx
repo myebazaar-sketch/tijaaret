@@ -8,7 +8,12 @@ import { formatPrice, primaryImage } from '@/lib/utils';
 import { noIndexMetadata } from '@/lib/seo';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { OrderFulfilmentActions } from '@/components/seller/OrderFulfilmentActions';
-import { OPEN_ORDER_STATUSES, statusLabelFor } from '@/lib/order-flow';
+import {
+  isUpiPaymentPending,
+  OPEN_ORDER_STATUSES,
+  paymentStatusLabel,
+  statusLabelFor,
+} from '@/lib/order-flow';
 import type { DeliveryMethod, OrderStatus } from '@/lib/types';
 
 export const metadata: Metadata = noIndexMetadata(
@@ -189,6 +194,19 @@ export default async function SellerOrdersPage({ searchParams }: PageProps) {
                             {DELIVERY_LABELS[method] ?? method}
                           </span>
                         )}
+                        {order.payment_method === 'upi' && (
+                          <span
+                            className={`badge ${
+                              order.payment_status === 'paid'
+                                ? 'bg-brand-50 text-brand-800'
+                                : order.payment_status === 'rejected'
+                                  ? 'bg-red-50 text-red-700'
+                                  : 'bg-gold-50 text-gold-800'
+                            }`}
+                          >
+                            {paymentStatusLabel(order.payment_status)}
+                          </span>
+                        )}
                       </div>
 
                       <p className="mt-1 text-xs text-ink-mute">
@@ -226,6 +244,10 @@ export default async function SellerOrdersPage({ searchParams }: PageProps) {
                       orderId={order.id}
                       status={status}
                       deliveryMethod={method}
+                      paymentPending={isUpiPaymentPending(
+                        order.payment_method,
+                        order.payment_status,
+                      )}
                     />
 
                     <Link

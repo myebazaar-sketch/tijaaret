@@ -5,7 +5,7 @@
 
 import type { DbClient } from '@/lib/supabaseServer';
 import { OPEN_ORDER_STATUSES } from '@/lib/order-flow';
-import type { DeliveryMethod, OrderStatus } from '@/lib/types';
+import type { DeliveryMethod, OrderStatus, PaymentStatus } from '@/lib/types';
 
 export interface SellerStats {
   totalProducts: number;
@@ -70,6 +70,14 @@ export interface SellerOrder {
   status: OrderStatus;
   total: number | string;
   payment_method: string;
+  /** Direct seller UPI state. COD orders stay `unpaid`. */
+  payment_status: PaymentStatus;
+  seller_upi_id: string | null;
+  seller_upi_name: string | null;
+  payment_utr: string | null;
+  payment_submitted_at: string | null;
+  payment_verified_at: string | null;
+  payment_note: string | null;
   /** Null only for orders placed before delivery methods existed. */
   delivery_method: DeliveryMethod | null;
   delivery_charge: number | string;
@@ -90,7 +98,10 @@ export interface SellerOrder {
  * their photos), the buyer's details and the delivery method that was paid for.
  */
 const SELLER_ORDER_SELECT = `
-  id, status, total, payment_method, delivery_method, delivery_charge,
+  id, status, total, payment_method, payment_status,
+  seller_upi_id, seller_upi_name, payment_utr, payment_submitted_at,
+  payment_verified_at, payment_note,
+  delivery_method, delivery_charge,
   pickup_address, pickup_phone, tracking_courier, tracking_number, tracking_url,
   created_at, address,
   items:order_items (
@@ -110,6 +121,13 @@ interface RawSellerOrder {
   status: string;
   total: number | string;
   payment_method: string;
+  payment_status: string | null;
+  seller_upi_id: string | null;
+  seller_upi_name: string | null;
+  payment_utr: string | null;
+  payment_submitted_at: string | null;
+  payment_verified_at: string | null;
+  payment_note: string | null;
   delivery_method: string | null;
   delivery_charge: number | string;
   pickup_address: string | null;
@@ -156,6 +174,13 @@ function toSellerOrder(row: RawSellerOrder): SellerOrder {
     status: row.status as OrderStatus,
     total: row.total,
     payment_method: row.payment_method,
+    payment_status: (row.payment_status ?? 'unpaid') as PaymentStatus,
+    seller_upi_id: row.seller_upi_id,
+    seller_upi_name: row.seller_upi_name,
+    payment_utr: row.payment_utr,
+    payment_submitted_at: row.payment_submitted_at,
+    payment_verified_at: row.payment_verified_at,
+    payment_note: row.payment_note,
     delivery_method: (row.delivery_method ?? null) as DeliveryMethod | null,
     delivery_charge: row.delivery_charge,
     pickup_address: row.pickup_address,

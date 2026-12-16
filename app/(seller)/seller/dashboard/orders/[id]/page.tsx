@@ -10,7 +10,8 @@ import { noIndexMetadata } from '@/lib/seo';
 import { OrderFulfilmentActions } from '@/components/seller/OrderFulfilmentActions';
 import { OrderProgress } from '@/components/seller/OrderProgress';
 import { OrderTrackingForm } from '@/components/seller/OrderTrackingForm';
-import { statusLabelFor } from '@/lib/order-flow';
+import { PaymentVerificationBox } from '@/components/seller/PaymentVerificationBox';
+import { isUpiPaymentPending, statusLabelFor } from '@/lib/order-flow';
 import type { DeliveryMethod, OrderStatus } from '@/lib/types';
 
 export const metadata: Metadata = noIndexMetadata(
@@ -94,10 +95,23 @@ export default async function SellerOrderDetailPage({ params }: PageProps) {
             orderId={order.id}
             status={status}
             deliveryMethod={method}
+            paymentPending={isUpiPaymentPending(order.payment_method, order.payment_status)}
             variant="panel"
           />
         </div>
       </section>
+
+      <PaymentVerificationBox
+        orderId={order.id}
+        amount={order.total}
+        paymentMethod={order.payment_method}
+        paymentStatus={order.payment_status}
+        upiId={order.seller_upi_id}
+        utr={order.payment_utr}
+        submittedAt={order.payment_submitted_at}
+        verifiedAt={order.payment_verified_at}
+        note={order.payment_note}
+      />
 
       {/* ------------------------------- Items ------------------------------- */}
       <section className="card overflow-hidden">
@@ -258,8 +272,9 @@ export default async function SellerOrderDetailPage({ params }: PageProps) {
           )}
 
           <p className="mt-3 rounded-lg bg-stone-50 px-3 py-2 text-xs text-ink-mute">
-            Payment: {order.payment_method.toUpperCase()} · collect the amount on delivery when the
-            buyer has not paid online.
+            {order.payment_method === 'upi'
+              ? 'Payment: UPI — verify the Direct UPI payment card above before confirming this order.'
+              : 'Payment: COD — collect the amount on delivery.'}
           </p>
         </section>
       </div>

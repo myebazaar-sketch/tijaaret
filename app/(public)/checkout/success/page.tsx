@@ -5,6 +5,7 @@ import { requireUser } from '@/lib/auth/session';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { getBuyerOrder, type BuyerOrderDetail } from '@/lib/queries/orders';
 import { DeliveryNotice } from '@/components/checkout/DeliveryNotice';
+import { UpiPaymentBox } from '@/components/checkout/UpiPaymentBox';
 import { noIndexMetadata } from '@/lib/seo';
 import { formatPrice } from '@/lib/utils';
 
@@ -51,6 +52,14 @@ export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
 
   const grandTotal = placed.reduce((sum, order) => sum + Number(order.total), 0);
   const singleOrder = placed.length === 1 ? placed[0] : null;
+  const upiPending = placed.filter(
+    (order) => order.payment_method === 'upi' && order.payment_status !== 'paid',
+  );
+  const upiPendingTotal = upiPending.reduce((sum, order) => sum + Number(order.total), 0);
+  const codTotal = placed
+    .filter((order) => order.payment_method === 'cod')
+    .reduce((sum, order) => sum + Number(order.total), 0);
+  const hasUpi = placed.some((order) => order.payment_method === 'upi');
 
   return (
     <div className="container-page max-w-3xl py-12">
@@ -68,6 +77,7 @@ export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
             ? 'Your order is with the seller now.'
             : `Your ${placed.length} store orders are with the sellers now.`}{' '}
           Each store confirms and delivers separately.
+          {hasUpi ? ' Direct UPI orders are paid separately to each store.' : ''}
         </p>
       </div>
 
@@ -108,17 +118,50 @@ export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
                 ))}
               </ul>
 
-              <p className="mt-3 text-xs text-ink-mute">
-                Payment: {order.payment_method.toUpperCase()} · Pay on delivery
-              </p>
+              {order.payment_method === 'upi' ? (
+                <div className="mt-4">
+                  <UpiPaymentBox
+                    orderId={order.id}
+                    amount={order.total}
+                    upiId={order.seller_upi_id}
+                    payeeName={order.seller_upi_name ?? order.seller?.store_name ?? null}
+                    storeName={order.seller?.store_name ?? null}
+                    status={order.payment_status ?? 'unpaid'}
+                    utr={order.payment_utr}
+                    submittedAt={order.payment_submitted_at}
+                    verifiedAt={order.payment_verified_at}
+                    note={order.payment_note}
+                  />
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-ink-mute">
+                  Payment: {order.payment_method.toUpperCase()} · Pay on delivery
+                </p>
+              )}
             </div>
           </section>
         ))}
       </div>
 
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-4">
-        <span className="text-sm text-ink-mute">Total paid on delivery</span>
-        <span className="text-lg font-bold text-ink">{formatPrice(grandTotal)}</span>
+      <div className="mt-6 space-y-2 border-t border-stone-200 pt-4">
+        {upiPendingTotal > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-ink-mute">Pay via UPI now</span>
+            <span className="text-lg font-bold text-ink">{formatPrice(upiPendingTotal)}</span>
+          </div>
+        )}
+        {codTotal > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-ink-mute">Pay on delivery</span>
+            <span className="text-lg font-bold text-ink">{formatPrice(codTotal)}</span>
+          </div>
+        )}
+        {upiPendingTotal === 0 && codTotal === 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-ink-mute">Total paid</span>
+            <span className="text-lg font-bold text-ink">{formatPrice(grandTotal)}</span>
+          </div>
+        )}
       </div>
 
       <div className="mt-6 flex flex-wrap gap-3">

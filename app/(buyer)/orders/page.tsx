@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from '@/lib/supabaseServer';
 import { listBuyerOrders } from '@/lib/queries/orders';
 import { formatPrice } from '@/lib/utils';
 import { noIndexMetadata } from '@/lib/seo';
-import { OPEN_ORDER_STATUSES } from '@/lib/order-flow';
+import { OPEN_ORDER_STATUSES, paymentStatusLabel } from '@/lib/order-flow';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { OrderStatusBadge } from '@/components/account/OrderStatusBadge';
 
@@ -116,6 +116,19 @@ export default async function BuyerOrdersPage({ searchParams }: PageProps) {
                   {order.seller?.store_name ?? 'Store'}
                 </span>
                 <OrderStatusBadge status={order.status} method={order.delivery_method} />
+                {order.payment_method === 'upi' && order.payment_status !== 'paid' && (
+                  <span
+                    className={`badge ${
+                      order.payment_status === 'submitted'
+                        ? 'bg-gold-100 text-gold-900'
+                        : order.payment_status === 'rejected'
+                          ? 'bg-red-50 text-red-700'
+                          : 'bg-gold-50 text-gold-800'
+                    }`}
+                  >
+                    {paymentStatusLabel(order.payment_status)}
+                  </span>
+                )}
                 <span className="ml-auto text-sm font-semibold text-ink">
                   {formatPrice(order.total)}
                 </span>

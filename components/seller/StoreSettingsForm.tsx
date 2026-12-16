@@ -12,6 +12,7 @@ import {
   LOCAL_CITIES,
   SELLING_TYPE_OPTIONS,
 } from '@/lib/local';
+import { isValidUpiId } from '@/lib/payments';
 import type { Seller, SellingType } from '@/lib/types';
 
 export function StoreSettingsForm({
@@ -40,6 +41,10 @@ export function StoreSettingsForm({
   const [defaultLocalAddress, setDefaultLocalAddress] = useState(
     seller.default_local_address ?? '',
   );
+
+  // Direct UPI payments to this store.
+  const [acceptUpi, setAcceptUpi] = useState(Boolean(seller.accept_upi));
+  const [upiId, setUpiId] = useState(seller.upi_id ?? '');
 
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
@@ -72,6 +77,11 @@ export function StoreSettingsForm({
     setError(null);
     setSaved(false);
 
+    if (acceptUpi && !isValidUpiId(upiId)) {
+      setError('Enter a valid UPI ID like yourname@bank before enabling direct UPI.');
+      return;
+    }
+
     startTransition(async () => {
       try {
         const [logoUrl, bannerUrl] = await Promise.all([
@@ -93,6 +103,8 @@ export function StoreSettingsForm({
           defaultSellingType,
           defaultCity,
           defaultLocalAddress,
+          acceptUpi,
+          upiId,
         });
 
         if (!result.ok) {
@@ -355,6 +367,51 @@ export function StoreSettingsForm({
                   Buyers never see it in the public page source.
                 </p>
               </div>
+        </div>
+      </section>
+
+      <section className="card p-6">
+        <h2 className="text-base font-bold text-ink">Direct UPI payments</h2>
+        <p className="mt-1 text-xs leading-relaxed text-ink-mute">
+          Let buyers pay you straight into your own UPI account. When a buyer chooses UPI, they
+          see your UPI ID and a QR code with that order&apos;s exact amount. Each store order is
+          paid separately, so multi-store carts never mix money between sellers. You verify the
+          payment in your Orders screen before confirming the order.
+        </p>
+
+        <label className="mt-4 flex items-start gap-3 rounded-lg border border-stone-200 p-3">
+          <input
+            type="checkbox"
+            checked={acceptUpi}
+            onChange={(event) => setAcceptUpi(event.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+          />
+          <span>
+            <span className="block text-sm font-semibold text-ink">Accept direct UPI payments</span>
+            <span className="block text-xs text-ink-mute">
+              Allow buyers to pay this store by UPI instead of Cash on Delivery.
+            </span>
+          </span>
+        </label>
+
+        <div className="mt-4 max-w-md">
+          <label htmlFor="upiId" className="label">
+            Your UPI ID
+          </label>
+          <input
+            id="upiId"
+            value={upiId}
+            onChange={(event) => setUpiId(event.target.value)}
+            className="input"
+            placeholder="yourname@okhdfcbank"
+            maxLength={100}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <p className="mt-1 text-xs text-ink-mute">
+            Only your store name and this UPI ID are shown to buyers. Logged-out visitors never see
+            it.
+          </p>
         </div>
       </section>
 
