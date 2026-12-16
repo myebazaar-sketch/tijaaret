@@ -13,7 +13,6 @@ import {
 import { getSellerBySlug } from '@/lib/queries/sellers';
 import { listProductReviews } from '@/lib/queries/reviews';
 import { listProductComments } from '@/lib/queries/comments';
-import { getCurrentUser } from '@/lib/auth/session';
 import { discountPercent, certificationLabel, formatPrice, preparationTimeLabel } from '@/lib/utils';
 import { boldFirstKeywordInHtml, descriptionToHtml, plainTextFromHtml } from '@/lib/rich-text';
 import { usedItemsHref } from '@/lib/used';
@@ -91,13 +90,12 @@ export default async function ProductPage({ params }: PageProps) {
   const isUsed = product.item_condition === 'used';
 
   // The seller row is needed for the JSON-LD Offer and the "visit store" link.
-  const [seller, rating, moreFromSeller, reviews, comments, viewer] = await Promise.all([
+  const [seller, rating, moreFromSeller, reviews, comments] = await Promise.all([
     product.seller ? getSellerBySlug(product.seller.store_slug) : Promise.resolve(null),
     getProductRating(product.id),
     getMoreFromSeller(product.seller_id, product.id, 8),
     listProductReviews(product.id),
     isUsed ? listProductComments(product.id) : Promise.resolve([]),
-    getCurrentUser(),
   ]);
 
   const off = discountPercent(Number(product.price), product.mrp ? Number(product.mrp) : null);
@@ -409,7 +407,6 @@ export default async function ProductPage({ params }: PageProps) {
           <UsedItemComments
             productId={product.id}
             comments={comments}
-            signedIn={Boolean(viewer)}
             loginHref={loginHref}
           />
         ) : (

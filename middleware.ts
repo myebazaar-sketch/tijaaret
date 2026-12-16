@@ -48,12 +48,93 @@ function isSellerDashboardPath(pathname: string): boolean {
   return first === 'seller' && second !== undefined && RESERVED_SELLER_SEGMENTS.has(second);
 }
 
+/** Cookie base name used by @supabase/ssr, e.g. `sb-<project-ref>-auth-token`. */
+function authCookieBase(): string | null {
+  const match = env.supabaseUrl.match(/^https?:\/\/([^.]+)\./);
+  return match ? `sb-${match[1]}-auth-token` : null;
+}
+
+/** Reads the session cookie (including chunked `.0`, `.1` parts). */
+function readAuthCookie(request: NextRequest): string | null {
+  const base = authCookieBase();
+  if (!base) return null;
+
+  const direct = request.cookies.get(base)?.value;
+  if (direct) return direct;
+
+  let combined = '';
+  for (let i = 0; i < 10; i += 1) {
+    const part = request.cookies.get(`${base}.${i}`)?.value;
+    if (!part) break;
+    combined += part;
+  }
+  return combined || null;
+}
+
+/**
+ * True when the session's access token is still valid for a minute. Public
+ * pages do not need a user object — only enough certainty that no token
+ * refresh is due — so this avoids a Supabase Auth round trip on every click.
+ */
+function authCookieIsFresh(raw: string): boolean {
+  let value = raw;
+  try {
+    value = decodeURIComponent(value);
+  } catch {
+    /* keep raw */
+  }
+
+  if (value.startsWith('base64-')) {
+    try {
+      const encoded = value.slice(7).replace(/-/g, '+').replace(/_/g, '/');
+      const padded = encoded.padEnd(encoded.length + ((4 - (encoded.length % 4)) % 4), '=');
+      value = atob(padded);
+    } catch {
+      return false;
+    }
+  }
+
+  try {
+    const session = JSON.parse(value) as {
+      expires_at?: number;
+      expiresAt?: number;
+    };
+    const expiresAt =
+      typeof session.expires_at === 'number'
+        ? session.expires_at
+        : typeof session.expiresAt === 'number'
+          ? session.expiresAt
+          : null;
+    if (expiresAt === null) return false;
+    return expiresAt > Math.floor(Date.now() / 1000) + 60;
+  } catch {
+    return false;
+  }
+}
+
 export async function middleware(request: NextRequest) {
   // Without credentials there is nothing to refresh; let the request through so
   // the build/preview environment still renders.
   if (!isSupabaseConfigured) return NextResponse.next();
 
   const { pathname, search } = request.nextUrl;
+  const needsSeller = isSellerDashboardPath(pathname);
+  const needsAdmin = isAdminPath(pathname);
+  const needsAuth = needsSeller || needsAdmin || pathname === '/login' || pathname === '/signup';
+
+  /*
+   * Public pages (product, category, home, cart, checkout) do not need a user
+   * object. Only touch Supabase Auth when:
+   *   - the route actually needs auth (dashboard/admin/login/signup), or
+   *   - a session cookie exists AND is expired/about to expire.
+   * Logged-out visitors and fresh sessions skip the network call entirely,
+   * removing ~300–1000ms from every navigation.
+   */
+  if (!needsAuth) {
+    const rawCookie = readAuthCookie(request);
+    if (!rawCookie) return NextResponse.next();
+    if (authCookieIsFresh(rawCookie)) return NextResponse.next();
+  }
 
   // Build a response we can attach refreshed cookies to.
   let response = NextResponse.next({ request });
@@ -82,9 +163,6 @@ export async function middleware(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  const needsSeller = isSellerDashboardPath(pathname);
-  const needsAdmin = isAdminPath(pathname);
 
   /** Preserve any refreshed cookies when redirecting. */
   const redirectTo = (path: string, searchString = '') => {

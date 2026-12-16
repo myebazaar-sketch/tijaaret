@@ -1,5 +1,4 @@
-import Link from 'next/link';
-import { CommentForm } from '@/components/used/CommentForm';
+import { CommentAuthGate } from '@/components/used/CommentAuthGate';
 import type { ProductComment } from '@/lib/types';
 
 function formatDate(value: string): string {
@@ -15,12 +14,10 @@ function formatDate(value: string): string {
 export function UsedItemComments({
   productId,
   comments,
-  signedIn,
   loginHref,
 }: {
   productId: string;
   comments: ProductComment[];
-  signedIn: boolean;
   loginHref: string;
 }) {
   return (
@@ -36,16 +33,7 @@ export function UsedItemComments({
         revealing the contact details.
       </p>
 
-      {signedIn ? (
-        <CommentForm productId={productId} />
-      ) : (
-        <p className="mt-4 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-4 py-5 text-center text-sm text-ink-mute">
-          <Link href={loginHref} className="font-semibold text-brand-700 hover:underline">
-            Log in
-          </Link>{' '}
-          to ask the seller a question.
-        </p>
-      )}
+      <CommentAuthGate productId={productId} loginHref={loginHref} />
 
       {comments.length === 0 ? (
         <p className="mt-6 text-sm text-ink-mute">No comments yet — be the first to ask.</p>
