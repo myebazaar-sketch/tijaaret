@@ -50,14 +50,28 @@ export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
 
   if (placed.length === 0) redirect('/orders');
 
+  // Payment-first flow: an unpaid/rejected UPI order must complete payment
+  // before it can reach the confirmation page.
+  const needsPayment = placed.some(
+    (order) =>
+      order.payment_method === 'upi' &&
+      order.payment_status !== 'submitted' &&
+      order.payment_status !== 'paid',
+  );
+  if (needsPayment) {
+    redirect(`/checkout/pay?orders=${placed.map((order) => order.id).join(',')}`);
+  }
+
   const grandTotal = placed.reduce((sum, order) => sum + Number(order.total), 0);
   const singleOrder = placed.length === 1 ? placed[0] : null;
-  const upiPending = placed.filter(
-    (order) => order.payment_method === 'upi' && order.payment_status !== 'paid',
-  );
-  const upiPendingTotal = upiPending.reduce((sum, order) => sum + Number(order.total), 0);
+  const upiSubmittedTotal = placed
+    .filter((order) => order.payment_method === 'upi' && order.payment_status === 'submitted')
+    .reduce((sum, order) => sum + Number(order.total), 0);
+  const upiPaidTotal = placed
+    .filter((order) => order.payment_method === 'upi' && order.payment_status === 'paid')
+    .reduce((sum, order) => sum + Number(order.total), 0);
   const codTotal = placed
-    .filter((order) => order.payment_method === 'cod')
+    .filter((order) => order.payment_method !== 'upi')
     .reduce((sum, order) => sum + Number(order.total), 0);
   const hasUpi = placed.some((order) => order.payment_method === 'upi');
 
@@ -73,11 +87,10 @@ export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
         <h1 className="mt-4 text-2xl font-bold tracking-tight text-ink">Order placed</h1>
         <p className="mt-1 text-sm font-medium text-brand-700">Niyat Saaf, Deal Laajawab</p>
         <p className="mt-2 text-sm text-ink-mute">
-          {placed.length === 1
-            ? 'Your order is with the seller now.'
-            : `Your ${placed.length} store orders are with the sellers now.`}{' '}
+          {hasUpi
+            ? 'Your UPI payment reference has been submitted. Each store verifies the payment and confirms its order.'
+            : `${placed.length === 1 ? 'Your order is' : `Your ${placed.length} store orders are`} with the ${placed.length === 1 ? 'seller' : 'sellers'} now.`}{' '}
           Each store confirms and delivers separately.
-          {hasUpi ? ' Direct UPI orders are paid separately to each store.' : ''}
         </p>
       </div>
 
@@ -144,10 +157,18 @@ export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
       </div>
 
       <div className="mt-6 space-y-2 border-t border-stone-200 pt-4">
-        {upiPendingTotal > 0 && (
+        {upiSubmittedTotal > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm text-ink-mute">Pay via UPI now</span>
-            <span className="text-lg font-bold text-ink">{formatPrice(upiPendingTotal)}</span>
+            <span className="text-sm text-ink-mute">
+              Paid via UPI · awaiting store verification
+            </span>
+            <span className="text-lg font-bold text-ink">{formatPrice(upiSubmittedTotal)}</span>
+          </div>
+        )}
+        {upiPaidTotal > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-ink-mute">Paid via UPI</span>
+            <span className="text-lg font-bold text-ink">{formatPrice(upiPaidTotal)}</span>
           </div>
         )}
         {codTotal > 0 && (
@@ -156,9 +177,9 @@ export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
             <span className="text-lg font-bold text-ink">{formatPrice(codTotal)}</span>
           </div>
         )}
-        {upiPendingTotal === 0 && codTotal === 0 && (
+        {upiSubmittedTotal === 0 && upiPaidTotal === 0 && codTotal === 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm text-ink-mute">Total paid</span>
+            <span className="text-sm text-ink-mute">Order total</span>
             <span className="text-lg font-bold text-ink">{formatPrice(grandTotal)}</span>
           </div>
         )}

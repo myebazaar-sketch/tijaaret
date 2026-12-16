@@ -27,8 +27,6 @@ const NOT_CONNECTED = {
 const PAYMENTS_MIGRATION =
   'Direct UPI payments are not enabled on this database yet. Apply supabase/seller-payments.sql and try again.';
 
-const idsSchema = z.array(z.string().uuid()).min(1).max(50);
-
 const submitSchema = z.object({
   orderId: z.string().uuid('That order is not valid.'),
   utr: z
@@ -37,43 +35,6 @@ const submitSchema = z.object({
     .min(6, 'Enter the UPI reference / UTR number from your payment app.')
     .max(64, 'That reference number is too long.'),
 });
-
-/**
- * Which stores in the cart accept direct UPI. Only a boolean is returned —
- * the seller's actual UPI ID is snapshotted onto the order at checkout.
- */
-export async function getSellerPaymentOptions(
-  sellerIds: string[],
-): Promise<ActionResult<Record<string, boolean>>> {
-  if (!isSupabaseConfigured) return { ok: true, data: {} };
-
-  // Signed-out buyers cannot reach the payment step anyway.
-  const user = await getCurrentUser();
-  if (!user) return { ok: true, data: {} };
-
-  const parsed = idsSchema.safeParse(sellerIds);
-  if (!parsed.success) return { ok: true, data: {} };
-
-  const db = await createSupabaseServerClient();
-  const { data, error } = await db
-    .from('sellers')
-    .select('id, accept_upi')
-    .in('id', parsed.data);
-
-  if (error) {
-    // Before supabase/seller-payments.sql is applied, every store is COD-only.
-    if (error.code !== '42703') {
-      console.error('[payments.getSellerPaymentOptions]', error.message);
-    }
-    return { ok: true, data: {} };
-  }
-
-  const options: Record<string, boolean> = {};
-  for (const row of (data ?? []) as { id: string; accept_upi: boolean | null }[]) {
-    options[row.id] = Boolean(row.accept_upi);
-  }
-  return { ok: true, data: options };
-}
 
 /**
  * Buyer says "I have paid" for one seller order and supplies the UPI

@@ -27,9 +27,26 @@ export default async function CheckoutPage() {
   const profile = user ? await getCurrentProfile() : null;
 
   let savedAddresses: Address[] = [];
+  let upiSellerIds: string[] = [];
   if (user) {
     const db = await createSupabaseServerClient();
     savedAddresses = await listBuyerAddresses(db, user.id);
+
+    // Preloaded with the page so COD / Direct UPI choices appear instantly at
+    // checkout (no client round-trip after hydration).
+    const { data: upiRows, error: upiError } = await db
+      .from('sellers')
+      .select('id')
+      .eq('accept_upi', true);
+
+    if (upiError) {
+      // Migration not applied yet, or older column privileges: COD still works.
+      if (upiError.code !== '42703' && upiError.code !== '42501') {
+        console.error('[checkout] UPI seller lookup failed:', upiError.message);
+      }
+    } else {
+      upiSellerIds = ((upiRows ?? []) as { id: string }[]).map((row) => row.id);
+    }
   }
 
   return (
@@ -39,6 +56,7 @@ export default async function CheckoutPage() {
         defaultName={profile?.name ?? ''}
         defaultPhone={profile?.phone ?? ''}
         savedAddresses={savedAddresses}
+        upiSellerIds={upiSellerIds}
       />
     </div>
   );

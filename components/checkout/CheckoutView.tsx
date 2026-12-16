@@ -13,7 +13,6 @@ import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { DeliveryOptions } from '@/components/cart/DeliveryOptions';
 import { placeOrder } from '@/lib/actions/orders';
-import { getSellerPaymentOptions } from '@/lib/actions/payments';
 import { formatPrice } from '@/lib/utils';
 import type { Address } from '@/lib/types';
 
@@ -23,6 +22,8 @@ interface CheckoutViewProps {
   defaultPhone: string;
   /** The buyer's address book — offered as one-click fills. */
   savedAddresses: Address[];
+  /** Approved stores that accept direct UPI — preloaded server-side. */
+  upiSellerIds: string[];
 }
 
 interface AddressForm {
@@ -42,6 +43,7 @@ export function CheckoutView({
   defaultName,
   defaultPhone,
   savedAddresses,
+  upiSellerIds,
 }: CheckoutViewProps) {
   const router = useRouter();
   const {
@@ -73,37 +75,9 @@ export function CheckoutView({
   const [submitting, setSubmitting] = useState(false);
   const [placed, setPlaced] = useState(false);
 
-  // Which stores accept direct UPI (boolean only — the UPI ID is snapshotted
-  // onto the order server-side at placement time).
-  const [upiSellers, setUpiSellers] = useState<Record<string, boolean>>({});
+  // Stores that accept direct UPI — known before first paint (server-preloaded).
+  const upiSellerSet = useMemo(() => new Set(upiSellerIds), [upiSellerIds]);
   const [payMethods, setPayMethods] = useState<Record<string, 'cod' | 'upi'>>({});
-
-  const sellerKey = useMemo(
-    () =>
-      [...new Set(groups.map((group) => group.sellerId).filter((id) => UUID.test(id)))]
-        .sort()
-        .join(','),
-    [groups],
-  );
-  const sellerIds = useMemo(() => (sellerKey ? sellerKey.split(',') : []), [sellerKey]);
-
-  useEffect(() => {
-    if (!signedIn || sellerIds.length === 0) return;
-
-    let active = true;
-    getSellerPaymentOptions(sellerIds)
-      .then((result) => {
-        if (!active || !result.ok) return;
-        setUpiSellers((current) => ({ ...current, ...result.data }));
-      })
-      .catch(() => {
-        /* checkout still works with Cash on Delivery */
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [signedIn, sellerIds]);
 
   const undeliverable = groups.filter((group) => !group.deliverable);
 
@@ -144,6 +118,7 @@ export function CheckoutView({
       seller_id: group.sellerId,
       method: (payMethods[group.sellerId] ?? 'cod') as 'cod' | 'upi',
     }));
+  const hasUpiPayment = payments.some((choice) => choice.method === 'upi');
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -169,10 +144,16 @@ export function CheckoutView({
         return;
       }
 
-      // Order is in the database — empty the cart, then show the delivery steps.
+      // Order is in the database — empty the cart. Direct UPI carts go to the
+      // payment page first; COD-only carts go straight to confirmation.
       setPlaced(true);
       clearCart();
-      router.replace(`/checkout/success?orders=${result.data.orderIds.join(',')}`);
+      const orderIds = result.data.orderIds.join(',');
+      router.replace(
+        hasUpiPayment
+          ? `/checkout/pay?orders=${orderIds}`
+          : `/checkout/success?orders=${orderIds}`,
+      );
     } catch {
       setError('Something went wrong while placing your order. Please try again.');
     } finally {
@@ -250,7 +231,7 @@ export function CheckoutView({
                 Payment · {group.storeName}
               </p>
 
-              {upiSellers[group.sellerId] ? (
+              {upiSellerSet.has(group.sellerId) ? (
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   {(['cod', 'upi'] as const).map((method) => {
                     const active = (payMethods[group.sellerId] ?? 'cod') === method;
@@ -571,10 +552,14 @@ export function CheckoutView({
               className="btn-primary h-11 sm:px-10"
             >
               {submitting
-                ? 'Placing order…'
+                ? hasUpiPayment
+                  ? 'Opening payment…'
+                  : 'Placing order…'
                 : syncing
                   ? 'Checking delivery options…'
-                  : `Place order · ${formatPrice(grandTotal)}`}
+                  : hasUpiPayment
+                    ? `Continue to payment · ${formatPrice(grandTotal)}`
+                    : `Place order · ${formatPrice(grandTotal)}`}
             </button>
             <Link href="/cart" className="text-sm font-medium text-brand-700 hover:underline">
               Back to cart
