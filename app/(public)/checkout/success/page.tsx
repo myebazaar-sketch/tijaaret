@@ -51,15 +51,16 @@ export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
   if (placed.length === 0) redirect('/orders');
 
   // Payment-first flow: an unpaid/rejected UPI order must complete payment
-  // before it can reach the confirmation page.
-  const needsPayment = placed.some(
+  // before it can reach the confirmation page. (New UPI orders are only created
+  // after payment, so this only catches orders from the earlier flow.)
+  const unpaidUpi = placed.find(
     (order) =>
       order.payment_method === 'upi' &&
       order.payment_status !== 'submitted' &&
       order.payment_status !== 'paid',
   );
-  if (needsPayment) {
-    redirect(`/checkout/pay?orders=${placed.map((order) => order.id).join(',')}`);
+  if (unpaidUpi) {
+    redirect(`/orders/${unpaidUpi.id}`);
   }
 
   const grandTotal = placed.reduce((sum, order) => sum + Number(order.total), 0);

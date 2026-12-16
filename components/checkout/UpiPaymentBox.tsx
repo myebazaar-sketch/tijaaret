@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
-import { submitUpiPayment } from '@/lib/actions/payments';
+import { submitDraftUpiPayment, submitUpiPayment } from '@/lib/actions/payments';
 import { buildUpiUri, isValidUtr, normalizeUtr } from '@/lib/payments';
 import { formatPrice } from '@/lib/utils';
 import type { PaymentStatus } from '@/lib/types';
@@ -28,6 +28,8 @@ interface UpiPaymentBoxProps {
   note?: string | null;
   /** Shown so the buyer knows whose slice of a multi-store cart this is. */
   storeName?: string | null;
+  /** `draft` = payment before the order exists; `order` = existing order. */
+  kind?: 'order' | 'draft';
 }
 
 function formatDateTime(value: string | null | undefined): string {
@@ -54,6 +56,7 @@ export function UpiPaymentBox({
   verifiedAt,
   note,
   storeName,
+  kind = 'order',
 }: UpiPaymentBoxProps) {
   const router = useRouter();
   const [utrValue, setUtrValue] = useState('');
@@ -64,7 +67,7 @@ export function UpiPaymentBox({
 
   const numericAmount = Number(amount) || 0;
   const payee = payeeName || storeName || 'the store';
-  const reference = `Order #${orderId.slice(0, 8)}`;
+  const reference = `${kind === 'draft' ? 'Payment' : 'Order'} #${orderId.slice(0, 8)}`;
 
   const uri = useMemo(() => {
     if (!upiId) return '';
@@ -202,7 +205,10 @@ export function UpiPaymentBox({
     setError(null);
     startTransition(async () => {
       try {
-        const result = await submitUpiPayment(orderId, clean);
+        const result =
+          kind === 'draft'
+            ? await submitDraftUpiPayment(orderId, clean)
+            : await submitUpiPayment(orderId, clean);
         if (!result.ok) {
           setError(result.error);
           return;

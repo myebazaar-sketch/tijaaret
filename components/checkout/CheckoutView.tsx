@@ -148,12 +148,16 @@ export function CheckoutView({
       // payment page first; COD-only carts go straight to confirmation.
       setPlaced(true);
       clearCart();
-      const orderIds = result.data.orderIds.join(',');
-      router.replace(
-        hasUpiPayment
-          ? `/checkout/pay?orders=${orderIds}`
-          : `/checkout/success?orders=${orderIds}`,
-      );
+      const orderIds = result.data.orderIds;
+      const draftIds = result.data.draftIds;
+
+      if (draftIds.length > 0) {
+        const params = new URLSearchParams({ drafts: draftIds.join(',') });
+        if (orderIds.length > 0) params.set('orders', orderIds.join(','));
+        router.replace(`/checkout/pay?${params.toString()}`);
+      } else {
+        router.replace(`/checkout/success?orders=${orderIds.join(',')}`);
+      }
     } catch {
       setError('Something went wrong while placing your order. Please try again.');
     } finally {

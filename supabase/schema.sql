@@ -277,6 +277,37 @@ create table if not exists public.order_items (
   constraint order_items_unique_product_per_order unique (order_id, product_id)
 );
 
+-- UPI checkouts waiting for payment. The real orders row is created only after
+-- the buyer submits the payment reference (see supabase/seller-payments.sql).
+create table if not exists public.payment_drafts (
+  id                   uuid primary key default gen_random_uuid(),
+  buyer_id             uuid not null references public.profiles (id) on delete cascade,
+  seller_id            uuid not null references public.sellers (id) on delete restrict,
+  store_name           text not null,
+  upi_id               text not null,
+  upi_name             text not null,
+  amount               numeric(10,2) not null
+                       constraint payment_drafts_amount_check check (amount >= 0),
+  payload              jsonb not null default '{}'::jsonb,
+  status               text not null default 'pending'
+                       constraint payment_drafts_status_check
+                       check (status in ('pending', 'submitted')),
+  payment_utr          text,
+  payment_submitted_at timestamptz,
+  order_id             uuid references public.orders (id) on delete set null,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  constraint payment_drafts_utr_length
+    check (payment_utr is null or char_length(payment_utr) between 6 and 64)
+);
+
+create index if not exists payment_drafts_buyer_idx
+  on public.payment_drafts (buyer_id, created_at desc);
+
+drop trigger if exists payment_drafts_set_updated_at on public.payment_drafts;
+create trigger payment_drafts_set_updated_at before update on public.payment_drafts
+  for each row execute function public.set_updated_at();
+
 -- Buyer address book. Orders keep their own JSON snapshot, so editing an
 -- address never rewrites an order that has already been placed.
 create table if not exists public.addresses (
@@ -1131,6 +1162,7 @@ alter table public.categories  enable row level security;
 alter table public.products    enable row level security;
 alter table public.orders      enable row level security;
 alter table public.order_items enable row level security;
+alter table public.payment_drafts enable row level security;
 alter table public.addresses   enable row level security;
 alter table public.reviews     enable row level security;
 alter table public.payouts     enable row level security;
@@ -1279,6 +1311,13 @@ create policy order_items_insert_buyer
         and o.buyer_id = auth.uid()
     )
   );
+
+drop policy if exists payment_drafts_select_own on public.payment_drafts;
+create policy payment_drafts_select_own
+  on public.payment_drafts for select to authenticated
+  using (buyer_id = auth.uid());
+
+-- Writes to payment_drafts happen only through server actions with service role.
 
 drop policy if exists order_items_delete_buyer on public.order_items;
 create policy order_items_delete_buyer
@@ -1552,6 +1591,7 @@ grant select, insert, update, delete
      public.payouts, public.banners, public.blog_posts
   to authenticated;
 grant select, insert, delete on public.product_comments to authenticated;
+grant select on public.payment_drafts to authenticated;
 
 grant execute on function
   public.is_admin(), public.is_privileged(), public.is_service_request(),

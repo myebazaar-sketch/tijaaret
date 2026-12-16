@@ -16,9 +16,11 @@ import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
 import { z } from 'zod';
 import { createSupabaseServerClient, type DbClient } from '@/lib/supabaseServer';
+import { createSupabaseAdminClient } from '@/lib/supabaseAdmin';
 import { getCurrentUser } from '@/lib/auth/session';
-import { isSupabaseConfigured } from '@/lib/env';
+import { env, isSupabaseConfigured } from '@/lib/env';
 import { emailOrderPlaced } from '@/lib/email/order-emails';
+import type { UpiDraftPayload } from '@/lib/payments';
 import {
   deliveryChargeFor,
   deliveryOptionsFor,
@@ -94,6 +96,16 @@ export type PlaceOrderInput = z.input<typeof placeOrderSchema>;
 function toMoney(value: number | string): number {
   const amount = Number(value);
   return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
+}
+
+/** Service-role client used only for server-trusted payment_drafts writes. */
+function paymentAdminClient(): DbClient | null {
+  if (!env.serviceRoleKey) return null;
+  try {
+    return createSupabaseAdminClient();
+  } catch {
+    return null;
+  }
 }
 
 /** True when the write failed only because supabase/seller-payments.sql is not applied. */
@@ -178,7 +190,7 @@ async function rememberAddress(
 
 export async function placeOrder(
   input: PlaceOrderInput,
-): Promise<ActionResult<{ orderIds: string[]; total: number }>> {
+): Promise<ActionResult<{ orderIds: string[]; draftIds: string[]; total: number }>> {
   if (!isSupabaseConfigured) {
     return { ok: false, error: 'The marketplace database is not connected yet.' };
   }
@@ -347,62 +359,43 @@ export async function placeOrder(
     }
   }
 
-  // Resolve and validate every seller's payment choice BEFORE inserting any
-  // order, so a second seller not accepting UPI cannot leave the first order
-  // half-created.
-  const resolvedPayments = new Map<
-    string,
-    { method: PaymentMethod; upiId: string | null; upiName: string | null }
-  >();
-  for (const sellerId of groups.keys()) {
-    const seller = sellerInfo.get(sellerId);
-    const paymentChoice =
-      requestedPayment.get(sellerId) ?? (paymentMethod === 'upi' ? 'upi' : undefined);
-    const orderPaymentMethod: PaymentMethod = paymentChoice ?? paymentMethod;
-
-    if (orderPaymentMethod === 'upi') {
-      if (!seller?.accept_upi || !seller.upi_id) {
-        return {
-          ok: false,
-          error: `${seller?.store_name ?? 'This store'} does not accept direct UPI payments right now. Choose Cash on Delivery or remove their items.`,
-        };
-      }
-      resolvedPayments.set(sellerId, {
-        method: orderPaymentMethod,
-        upiId: seller.upi_id,
-        upiName: seller.store_name,
-      });
-    } else {
-      resolvedPayments.set(sellerId, {
-        method: orderPaymentMethod,
-        upiId: null,
-        upiName: null,
-      });
-    }
+  interface PreparedGroup {
+    sellerId: string;
+    lines: { product_id: string; qty: number; price: number }[];
+    paymentMethod: PaymentMethod;
+    upiId: string | null;
+    upiName: string | null;
+    storeName: string;
+    deliveryMethod: DeliveryMethod;
+    deliveryCharge: number;
+    total: number;
+    pickupAddress: string | null;
+    pickupPhone: string | null;
   }
 
-  const orderIds: string[] = [];
+  // Pass 1 — validate every seller's delivery and payment choice BEFORE any
+  // database write, so one bad store cannot leave half an order behind.
+  const prepared: PreparedGroup[] = [];
   let overallTotal = 0;
 
   for (const [sellerId, group] of groups) {
     const options = deliveryOptionsFor(group.products);
     const choice = requested.get(sellerId);
+    const storeInfo = sellerInfo.get(sellerId);
+    const storeName = storeInfo?.store_name ?? 'This store';
 
     if (choice && !isDeliveryMethodAvailable(choice, options)) {
       // The store changed what it offers after the item went into the cart.
-      // Name the store so the buyer knows which delivery section to look at.
-      const storeName = sellerInfo.get(sellerId)?.store_name ?? 'This store';
-
       return {
         ok: false,
         error: `${storeName} has changed how it delivers since you added these items. Open your cart, choose a delivery method again, and place the order.`,
       };
     }
 
-    const method = resolveDeliveryMethod(choice, options);
+    const deliveryMethod = resolveDeliveryMethod(choice, options);
 
     // Pickup and seller delivery only happen inside the shop's own city.
-    if (method !== 'standard') {
+    if (deliveryMethod !== 'standard') {
       const localCity = options.city;
 
       if (!localCity) {
@@ -424,49 +417,130 @@ export async function placeOrder(
       }
     }
 
-    const deliveryCharge = deliveryChargeFor(method, options);
-    const total = Math.round((group.subtotal + deliveryCharge) * 100) / 100;
+    const paymentChoice =
+      requestedPayment.get(sellerId) ?? (paymentMethod === 'upi' ? 'upi' : undefined);
+    const orderPaymentMethod: PaymentMethod = paymentChoice ?? paymentMethod;
+    let upiId: string | null = null;
+    let upiName: string | null = null;
 
-    // Payment for this seller's slice, already validated above.
-    const resolvedPayment = resolvedPayments.get(sellerId) ?? {
-      method: 'cod' as PaymentMethod,
-      upiId: null,
-      upiName: null,
-    };
-    const orderPaymentMethod = resolvedPayment.method;
-    const sellerUpiId = resolvedPayment.upiId;
-    const sellerUpiName = resolvedPayment.upiName;
+    if (orderPaymentMethod === 'upi') {
+      if (!storeInfo?.accept_upi || !storeInfo.upi_id) {
+        return {
+          ok: false,
+          error: `${storeName} does not accept direct UPI payments right now. Choose Cash on Delivery or remove their items.`,
+        };
+      }
+      upiId = storeInfo.upi_id;
+      upiName = storeInfo.store_name;
+    }
+
+    const deliveryCharge = deliveryChargeFor(deliveryMethod, options);
+    const total = Math.round((group.subtotal + deliveryCharge) * 100) / 100;
 
     // The pickup point is snapshotted: editing the listing later must not
     // rewrite an order that has already been placed.
     const pickupSource =
-      method === 'pickup' ? group.products.find((row) => row.local_address) : undefined;
-    const pickupAddress = method === 'pickup' ? (pickupSource?.local_address ?? null) : null;
-    const pickupPhone = method === 'pickup' ? (pickupSource?.local_phone ?? null) : null;
+      deliveryMethod === 'pickup'
+        ? group.products.find((row) => row.local_address)
+        : undefined;
+
+    prepared.push({
+      sellerId,
+      lines: group.lines,
+      paymentMethod: orderPaymentMethod,
+      upiId,
+      upiName,
+      storeName,
+      deliveryMethod,
+      deliveryCharge,
+      total,
+      pickupAddress: deliveryMethod === 'pickup' ? (pickupSource?.local_address ?? null) : null,
+      pickupPhone: deliveryMethod === 'pickup' ? (pickupSource?.local_phone ?? null) : null,
+    });
+    overallTotal = Math.round((overallTotal + total) * 100) / 100;
+  }
+
+  const hasUpiDrafts = prepared.some((group) => group.paymentMethod === 'upi');
+  const draftDb = hasUpiDrafts ? paymentAdminClient() : null;
+  if (hasUpiDrafts && !draftDb) {
+    return {
+      ok: false,
+      error:
+        'Direct UPI payments are not configured on this server. Please choose Cash on Delivery or contact support.',
+    };
+  }
+
+  const addressSnapshot = {
+    full_name: address.full_name,
+    phone: address.phone,
+    line1: address.line1,
+    line2: address.line2 ?? '',
+    city: address.city,
+    state: address.state,
+    pincode: address.pincode,
+    country: address.country ?? 'India',
+  };
+
+  const orderIds: string[] = [];
+  const draftIds: string[] = [];
+
+  // Pass 2 — COD orders are created now; UPI orders stay as payment drafts
+  // until the buyer submits the payment reference (see submitDraftUpiPayment).
+  for (const group of prepared) {
+    if (group.paymentMethod === 'upi') {
+      const payload: UpiDraftPayload = {
+        lines: group.lines,
+        delivery_method: group.deliveryMethod,
+        delivery_charge: group.deliveryCharge,
+        pickup_address: group.pickupAddress,
+        pickup_phone: group.pickupPhone,
+        address: addressSnapshot,
+      };
+
+      const { data: draft, error: draftError } = await draftDb!
+        .from('payment_drafts')
+        .insert({
+          buyer_id: user.id,
+          seller_id: group.sellerId,
+          store_name: group.storeName,
+          upi_id: group.upiId,
+          upi_name: group.upiName,
+          amount: group.total,
+          payload,
+        })
+        .select('id')
+        .single();
+
+      if (draftError || !draft) {
+        console.error('[orders.placeOrder] insert payment draft failed:', draftError?.message);
+        if (draftError?.code === '42P01' || draftError?.code === '42703') {
+          return {
+            ok: false,
+            error:
+              'Direct UPI payments are not enabled yet. Apply supabase/seller-payments.sql and try again.',
+          };
+        }
+        return { ok: false, error: 'We could not start your UPI payment. Please try again.' };
+      }
+
+      draftIds.push((draft as { id: string }).id);
+      continue;
+    }
 
     const orderPayload = {
       buyer_id: user.id,
-      seller_id: sellerId,
-      total,
+      seller_id: group.sellerId,
+      total: group.total,
       status: 'pending',
-      payment_method: orderPaymentMethod,
+      payment_method: group.paymentMethod,
       payment_status: 'unpaid',
-      seller_upi_id: sellerUpiId,
-      seller_upi_name: sellerUpiName,
-      delivery_method: method,
-      delivery_charge: deliveryCharge,
-      pickup_address: pickupAddress,
-      pickup_phone: pickupPhone,
-      address: {
-        full_name: address.full_name,
-        phone: address.phone,
-        line1: address.line1,
-        line2: address.line2 ?? '',
-        city: address.city,
-        state: address.state,
-        pincode: address.pincode,
-        country: address.country ?? 'India',
-      },
+      seller_upi_id: null,
+      seller_upi_name: null,
+      delivery_method: group.deliveryMethod,
+      delivery_charge: group.deliveryCharge,
+      pickup_address: group.pickupAddress,
+      pickup_phone: group.pickupPhone,
+      address: addressSnapshot,
     };
 
     let order: { id: string } | null = null;
@@ -477,13 +551,6 @@ export async function placeOrder(
 
     // Graceful fallback for a database without supabase/seller-payments.sql.
     if (orderError && missingPaymentColumns(orderError)) {
-      if (orderPaymentMethod === 'upi') {
-        return {
-          ok: false,
-          error:
-            'Direct UPI payments are not enabled yet. Please choose Cash on Delivery or try again later.',
-        };
-      }
       const legacyPayload: Record<string, unknown> = { ...orderPayload };
       delete legacyPayload.payment_status;
       delete legacyPayload.seller_upi_id;
@@ -518,10 +585,9 @@ export async function placeOrder(
     }
 
     orderIds.push(orderId);
-    overallTotal = Math.round((overallTotal + total) * 100) / 100;
   }
 
-  if (parsed.data.saveAddress && orderIds.length > 0) {
+  if (parsed.data.saveAddress && (orderIds.length > 0 || draftIds.length > 0)) {
     await rememberAddress(db, user.id, address);
   }
 
@@ -530,10 +596,12 @@ export async function placeOrder(
   revalidatePath('/seller/dashboard/orders');
 
   // Confirmation to the buyer + "new order" alert to each seller. Runs after
-  // the response is sent; a mail failure can never fail the checkout.
+  // the response is sent; a mail failure can never fail the checkout. UPI
+  // drafts are NOT emailed here — their order is created (and emailed) only
+  // after the buyer submits the payment reference.
   after(async () => {
     await Promise.allSettled(orderIds.map((id) => emailOrderPlaced(id)));
   });
 
-  return { ok: true, data: { orderIds, total: overallTotal } };
+  return { ok: true, data: { orderIds, draftIds, total: overallTotal } };
 }

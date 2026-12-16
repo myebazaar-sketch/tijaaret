@@ -52,6 +52,51 @@ alter table public.orders
   add column if not exists payment_verified_at  timestamptz,
   add column if not exists payment_note         text;
 
+-- A UPI checkout is held here until the buyer actually pays. The real orders
+-- row is created only when the buyer submits the UTR, so no "order placed"
+-- email is sent and no seller sees an order before payment.
+create table if not exists public.payment_drafts (
+  id                   uuid primary key default gen_random_uuid(),
+  buyer_id             uuid not null references public.profiles (id) on delete cascade,
+  seller_id            uuid not null references public.sellers (id) on delete restrict,
+  store_name           text not null,
+  upi_id               text not null,
+  upi_name             text not null,
+  amount               numeric(10,2) not null
+                       constraint payment_drafts_amount_check check (amount >= 0),
+  payload              jsonb not null default '{}'::jsonb,
+  status               text not null default 'pending'
+                       constraint payment_drafts_status_check
+                       check (status in ('pending', 'submitted')),
+  payment_utr          text,
+  payment_submitted_at timestamptz,
+  order_id             uuid references public.orders (id) on delete set null,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  constraint payment_drafts_utr_length
+    check (payment_utr is null or char_length(payment_utr) between 6 and 64)
+);
+
+create index if not exists payment_drafts_buyer_idx
+  on public.payment_drafts (buyer_id, created_at desc);
+
+drop trigger if exists payment_drafts_set_updated_at on public.payment_drafts;
+create trigger payment_drafts_set_updated_at before update on public.payment_drafts
+  for each row execute function public.set_updated_at();
+
+alter table public.payment_drafts enable row level security;
+
+-- Buyers may read their own drafts (the payment page does). Writes happen only
+-- through server actions using the service-role client, so a buyer can never
+-- invent a draft with a fake amount or payload.
+drop policy if exists payment_drafts_select_own on public.payment_drafts;
+create policy payment_drafts_select_own
+  on public.payment_drafts for select to authenticated
+  using (buyer_id = auth.uid());
+
+grant select on public.payment_drafts to authenticated;
+grant select, insert, update, delete on public.payment_drafts to service_role;
+
 do $$
 begin
   alter table public.orders

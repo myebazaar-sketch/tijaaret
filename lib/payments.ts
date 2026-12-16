@@ -7,6 +7,25 @@
  * the amount.
  */
 
+import type { DeliveryMethod } from '@/lib/types';
+
+/** One prospective order line, snapshotted before payment. */
+export interface UpiDraftLine {
+  product_id: string;
+  qty: number;
+  price: number;
+}
+
+/** Everything needed to create the real order after the buyer pays. */
+export interface UpiDraftPayload {
+  lines: UpiDraftLine[];
+  delivery_method: DeliveryMethod;
+  delivery_charge: number;
+  pickup_address: string | null;
+  pickup_phone: string | null;
+  address: Record<string, string>;
+}
+
 /** A UPI VPA looks like `name@bank` (letters, digits, dot, dash, underscore). */
 export const UPI_ID_PATTERN = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z][a-zA-Z0-9.-]{1,63}$/;
 
