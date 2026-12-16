@@ -210,7 +210,13 @@ export async function submitDraftUpiPayment(
     .maybeSingle();
 
   if (draftError) {
-    if (draftError.code === '42P01' || draftError.code === '42703') {
+    if (
+      draftError.code === '42P01' ||
+      draftError.code === '42703' ||
+      draftError.code === 'PGRST205' ||
+      /payment_drafts/i.test(draftError.message) ||
+      /schema cache/i.test(draftError.message)
+    ) {
       return { ok: false, error: PAYMENTS_MIGRATION };
     }
     console.error('[payments.submitDraftUpiPayment] draft read failed:', draftError.message);

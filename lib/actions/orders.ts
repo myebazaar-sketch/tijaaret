@@ -118,6 +118,29 @@ function missingPaymentColumns(error: { code?: string; message?: string } | null
   );
 }
 
+/** Classifies payment_drafts failures so checkout can show an actionable error. */
+function paymentDraftIssue(
+  error: { code?: string; message?: string } | null,
+): 'missing' | 'permission' | 'other' {
+  const code = error?.code ?? '';
+  const message = error?.message ?? '';
+
+  if (
+    code === '42P01' ||
+    code === '42703' ||
+    code === 'PGRST205' ||
+    /payment_drafts/i.test(message) ||
+    /schema cache/i.test(message) ||
+    /relation .* does not exist/i.test(message)
+  ) {
+    return 'missing';
+  }
+  if (code === '42501' || /permission denied/i.test(message)) {
+    return 'permission';
+  }
+  return 'other';
+}
+
 interface ProductRow {
   id: string;
   name: string;
@@ -512,15 +535,31 @@ export async function placeOrder(
         .single();
 
       if (draftError || !draft) {
-        console.error('[orders.placeOrder] insert payment draft failed:', draftError?.message);
-        if (draftError?.code === '42P01' || draftError?.code === '42703') {
+        console.error(
+          '[orders.placeOrder] insert payment draft failed:',
+          draftError?.code,
+          draftError?.message,
+        );
+
+        const issue = paymentDraftIssue(draftError);
+        if (issue === 'missing') {
           return {
             ok: false,
             error:
-              'Direct UPI payments are not enabled yet. Apply supabase/seller-payments.sql and try again.',
+              'Direct UPI payments are not set up on this database yet. Run supabase/seller-payments.sql in Supabase (it creates the payment_drafts table), reload the API schema, and try again.',
           };
         }
-        return { ok: false, error: 'We could not start your UPI payment. Please try again.' };
+        if (issue === 'permission') {
+          return {
+            ok: false,
+            error:
+              'Direct UPI payments cannot access the server database role. Check SUPABASE_SERVICE_ROLE_KEY and re-run supabase/seller-payments.sql, then try again.',
+          };
+        }
+        return {
+          ok: false,
+          error: `We could not start your UPI payment${draftError?.code ? ` (${draftError.code})` : ''}. Please try again.`,
+        };
       }
 
       draftIds.push((draft as { id: string }).id);

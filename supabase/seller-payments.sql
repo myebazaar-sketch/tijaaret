@@ -98,7 +98,7 @@ alter table public.payment_drafts enable row level security;
 -- through server actions using the service-role client, so a buyer can never
 -- invent a draft with a fake amount or payload.
 -- Also: the real order id equals the draft id, which makes payment submission
--- idempotent even if the buyer double-clicks.”
+-- idempotent even if the buyer double-clicks.
 drop policy if exists payment_drafts_select_own on public.payment_drafts;
 create policy payment_drafts_select_own
   on public.payment_drafts for select to authenticated
@@ -243,6 +243,9 @@ create trigger orders_guard_fields before update on public.orders
   for each row execute function public.guard_order_fields();
 
 commit;
+
+-- Ask PostgREST to pick up the new table/columns immediately.
+notify pgrst, 'reload schema';
 
 -- ---------------------------------------------------------------------------
 -- Verify (optional, run after the commit)
