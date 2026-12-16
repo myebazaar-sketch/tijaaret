@@ -22,6 +22,14 @@
 --      orders.payment_verified_at
 --      orders.payment_note        -> seller's verification note (e.g. rejection reason)
 --
+--  PAYMENT-FIRST ORDERING
+--    A UPI checkout creates a row in `payment_drafts` (one per store), not an
+--    order. The payment page shows the QR for that draft. Only when the buyer
+--    submits the UTR does the app create the real `orders` row (id = draft id)
+--    and send the "order placed" emails. Drafts are readable by their buyer but
+--    can be written only by the server (service role), so buyers cannot forge
+--    an amount or payload.
+--
 --  SECURITY
 --    * A buyer may only move an UPI order unpaid/rejected -> submitted and set
 --      the UTR. They can never mark their own order paid.
@@ -89,6 +97,8 @@ alter table public.payment_drafts enable row level security;
 -- Buyers may read their own drafts (the payment page does). Writes happen only
 -- through server actions using the service-role client, so a buyer can never
 -- invent a draft with a fake amount or payload.
+-- Also: the real order id equals the draft id, which makes payment submission
+-- idempotent even if the buyer double-clicks.”
 drop policy if exists payment_drafts_select_own on public.payment_drafts;
 create policy payment_drafts_select_own
   on public.payment_drafts for select to authenticated

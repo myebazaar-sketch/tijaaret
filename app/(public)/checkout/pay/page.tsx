@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth/session';
 import { createSupabaseServerClient } from '@/lib/supabaseServer';
@@ -219,12 +218,9 @@ export default async function CheckoutPayPage({ searchParams }: PageProps) {
           ))}
 
           <p className="rounded-xl bg-stone-50 px-4 py-3 text-[11px] leading-relaxed text-ink-mute">
-            Once you submit the UPI reference for every store, your order is confirmed and you
-            will see the confirmation page. You can also resume this payment later from{' '}
-            <Link href="/orders" className="font-semibold text-brand-700 hover:underline">
-              Your orders
-            </Link>
-            .
+            Your order is created only after you submit the UPI reference for every store. Keep
+            this page open until all payments are submitted, then you will see the confirmation
+            page.
           </p>
         </div>
 
@@ -274,14 +270,6 @@ export default async function CheckoutPayPage({ searchParams }: PageProps) {
           <p className="mt-3 px-1 text-[11px] leading-relaxed text-ink-mute">
             Payments go directly to each seller&apos;s UPI account. Tijaaret never holds your money
             and cannot see your bank details.
-          </p>
-
-          <p className="mt-3 px-1 text-[11px] leading-relaxed text-ink-mute">
-            Already paid but left this page? Open{' '}
-            <Link href="/orders" className="font-semibold text-brand-700 hover:underline">
-              your orders
-            </Link>{' '}
-            to submit or check the payment reference.
           </p>
         </aside>
       </div>
